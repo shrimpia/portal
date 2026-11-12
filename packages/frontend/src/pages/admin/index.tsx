@@ -35,6 +35,14 @@ const IndexPage = () => {
           icon="bi bi-check-square">
           アンケートの回答を一覧表示します。<br/>
         </LinkCard>
+        {user.isEmperor && (
+          <LinkCard
+            title="デバッグ"
+            to="/admin/debug"
+            icon="bi bi-tools">
+            デバッグAPI<br/>
+          </LinkCard>
+        )}
       </Stack>
     </AdminContainer>
   ) : null;

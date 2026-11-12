@@ -9,6 +9,7 @@ import { moeStaffGuard } from '../middlewares/moe-staff-guard';
 import { send400, send404, sendAlreadyProcessedError, sendError } from '../services/error';
 import { generateEmojiRequestLicense } from '../services/generate-emoji-request-license';
 import { callMisskeyApi } from '../services/misskey-api';
+import { postDailyEmojiSummary } from '../services/post-daily-emoji-summary';
 import { sendAvatarDecorationRequestApprovedNotification } from '../services/send-avatar-decoration-request-approved-notification';
 import { sendAvatarDecorationRequestRejectedNotification } from '../services/send-avatar-decoration-request-rejected-notification';
 import { sendEmojiRequestApprovedNotification } from '../services/send-emoji-request-approved-notification';
@@ -339,5 +340,22 @@ app.post('/avatar-decoration-requests/:id/reject', moeStaffGuard, async (c) => {
     ok: true,
   });
 });
+
+app.post('/debug-trigger/daily-emoji-summary', emperorGuard, async (c) => {
+  // fire and forget
+  try {
+    await postDailyEmojiSummary(c.env, Date.now());
+
+    return c.json({
+      ok: true,
+    });
+  } catch(e) {
+    console.error(e);
+    return c.json({
+      ok: false,
+    }, 500);
+  }
+});
+
 
 export default app;
