@@ -1,6 +1,11 @@
 export const URL_EMPIRE = 'https://mk.shrimpia.network';
 export const PORTAL_FRONTEND_URL = 'https://portal.shrimpia.network';
 export const URL_BUCKET = 'https://images.portal.shrimpia.network';
+/**
+ * 外向きの fetch に付ける User-Agent。
+ * Workers の fetch は User-Agent を自動で付けず、付けないと Cloudflare にブロックされることがある。
+ */
+export const USER_AGENT = 'shrimpia-portal-backend/1.0 (https://portal-api.shrimpia.network)';
 export const MENTION_MINISTRY_OF_EMOJIS = '<@&1085176103150305320>';
 export const CATEGORY_NAME_NEW = '00: NEW!';
 export const CURRENT_MISSKEY_TOKEN_VERSION = 2;

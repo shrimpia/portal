@@ -4,7 +4,7 @@
 
 import { Hono } from 'hono';
 
-import { URL_EMPIRE } from '../const';
+import { URL_EMPIRE, USER_AGENT } from '../const';
 import { Bucket } from '../db/repository';
 import { sessionGuard } from '../middlewares/session-guard';
 import { detectImageType } from '../services/detect-image-type';
@@ -80,6 +80,9 @@ app.post('/miauth', async c => {
 
   const res = await fetch(`${URL_EMPIRE}/api/miauth/${sessionId}/check`, {
     method: 'POST',
+    headers: {
+      'User-Agent': USER_AGENT,
+    },
   });
 
   if (!res.ok) {

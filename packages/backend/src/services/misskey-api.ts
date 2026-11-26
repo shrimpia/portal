@@ -1,4 +1,4 @@
-import { URL_EMPIRE } from '../const';
+import { URL_EMPIRE, USER_AGENT } from '../const';
 
 import type { MisskeyUser } from '../types/user';
 
@@ -10,7 +10,7 @@ export const getMisskeyUser = async (misskeyToken: string) => {
 
 
 export const callMisskeyApi = async <T>(endpoint: string, params: FormData | Record<string, unknown>) => {
-  const headers: HeadersInit = {};
+  const headers: Record<string, string> = { 'User-Agent': USER_AGENT };
   if (!(params instanceof FormData)) {
     headers['Content-Type'] = 'application/json';
   }

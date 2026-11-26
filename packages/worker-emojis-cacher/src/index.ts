@@ -1,3 +1,6 @@
+/** 外向きの fetch に付ける User-Agent。packages/backend/src/const.ts と同じ値にする */
+const USER_AGENT = 'shrimpia-portal-backend/1.0 (https://portal-api.shrimpia.network)';
+
 export interface Env {
 	KV: KVNamespace;
 }
@@ -10,6 +13,7 @@ export default {
 			method: 'POST',
 			headers: {
 				'Content-Type': 'application/json',
+				'User-Agent': USER_AGENT,
 			},
 			body: '{}',
 		});

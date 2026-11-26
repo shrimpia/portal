@@ -1,4 +1,4 @@
-import { PORTAL_FRONTEND_URL } from '../const';
+import { PORTAL_FRONTEND_URL, USER_AGENT } from '../const';
 
 /**
  * Discord Webhook にメッセージを送信します。メンションは常に無効化されます。
@@ -8,6 +8,7 @@ const postToDiscord = async (webhook: string, body: Record<string, unknown>) => 
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      'User-Agent': USER_AGENT,
     },
     body: JSON.stringify({
       ...body,
