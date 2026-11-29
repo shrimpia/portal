@@ -4,6 +4,7 @@ import { useMemo } from 'react';
 import type { AvatarDecorationRequest } from '@/types/avatar-decoration-request';
 import type { Emoji } from '@/types/emoji';
 import type { EmojiRequest } from '@/types/emoji-request';
+import type { EmojiRequestDraft, EmojiRequestDraftFormData, EmojiRequestDraftList } from '@/types/emoji-request-draft';
 import type { EventDraft, EventDto } from '@/types/event';
 import type { Hint } from '@/types/hint';
 import type { Session } from '@/types/session';
@@ -12,6 +13,21 @@ import { URL_PORTAL_BACKEND } from '@/consts';
 import { tokenAtom } from '@/states/sessions';
 import { MinecraftAccount } from '@/types/minecraft-account';
 import { SurveyAnswer, SurveyQuestionType } from '@/types/survey-answer';
+
+/**
+ * API がエラーを返した場合の例外。
+ */
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
+const toApiError = async (response: Response) => {
+  const data = await response.json().catch(() => null);
+  return new ApiError(data?.error ?? response.statusText, response.status);
+};
 
 export const $get = async <T>(endpoint: string, args: Record<string, unknown>, token: string | null): Promise<T> => {
   const url = new URL(`${URL_PORTAL_BACKEND}/${endpoint}`);
@@ -26,8 +42,7 @@ export const $get = async <T>(endpoint: string, args: Record<string, unknown>, t
     headers,
   });
   if (!response.ok) {
-    const data = await response.json();
-    throw new Error(data?.error ?? response.statusText);
+    throw await toApiError(response);
   }
   return response.json();
 };
@@ -48,8 +63,7 @@ export const $post = async <T>(endpoint: string, args: FormData | Record<string,
     body: args instanceof FormData ? args : JSON.stringify(args),
   });
   if (!response.ok) {
-    const data = await response.json();
-    throw new Error(data?.error ?? response.statusText);
+    throw await toApiError(response);
   }
   return response.json();
 };
@@ -70,8 +84,7 @@ export const $delete = async <T>(endpoint: string, args: FormData | Record<strin
     body: args instanceof FormData ? args : JSON.stringify(args),
   });
   if (!response.ok) {
-    const data = await response.json();
-    throw new Error(data?.error ?? response.statusText);
+    throw await toApiError(response);
   }
   return response.json();
 };
@@ -88,13 +101,23 @@ export const api = (token: string | null) => ({
   getSession: () => $get<Session>('session', {}, token),
   getRemainingEmojiRequestLimit: () => $get<{ limit: number }>('emoji-requests/remaining', {}, token),
   isDuplicatedEmojiName: (name: string) => $get<boolean>(`emojis/is-duplicated/${encodeURIComponent(name)}`, {}, token),
-  createEmojiRequest: (image: Blob, name: string, comment: string) => {
+  getEmojiRequestDrafts: () => $get<EmojiRequestDraftList>('emoji-request-drafts', {}, token),
+  getEmojiRequestDraft: (id: string) => $get<EmojiRequestDraft>(`emoji-request-drafts/${encodeURIComponent(id)}`, {}, token),
+  createEmojiRequestDraft: (image: Blob, name: string) => {
     const formData = new FormData();
     formData.append('image', image);
     formData.append('name', name);
-    formData.append('comment', comment);
-    return $post<void>('emoji-requests', formData, token);
+    return $post<EmojiRequestDraft>('emoji-request-drafts', formData, token);
   },
+  saveEmojiRequestDraft: (id: string, formData: EmojiRequestDraftFormData, revision: number) => $post<{ revision: number }>(`emoji-request-drafts/${encodeURIComponent(id)}`, { formData, revision }, token),
+  replaceEmojiRequestDraftImage: (id: string, image: Blob, revision: number) => {
+    const formData = new FormData();
+    formData.append('image', image);
+    formData.append('revision', String(revision));
+    return $post<EmojiRequestDraft>(`emoji-request-drafts/${encodeURIComponent(id)}/image`, formData, token);
+  },
+  deleteEmojiRequestDraft: (id: string) => $delete<void>(`emoji-request-drafts/${encodeURIComponent(id)}`, {}, token),
+  submitEmojiRequestDraft: (id: string, revision: number) => $post<{ id: string }>(`emoji-request-drafts/${encodeURIComponent(id)}/submit`, { revision }, token),
   getAllEmojiRequests: (filter: 'mine' | 'all', page?: number, perPage?: number) => {
     const params: Record<string, unknown> = { filter };
     if (page !== undefined) params.page = page;
