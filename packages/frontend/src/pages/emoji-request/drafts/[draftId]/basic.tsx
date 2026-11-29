@@ -67,9 +67,16 @@ const BasicStep: React.FC<DraftStepProps> = ({ draft, formData, editor }) => {
   });
 
   useEffect(() => {
-    const subscription = watch(values => editor.update(toDraftPatch(values)));
+    const subscription = watch((values, changed) => {
+      editor.update(toDraftPatch(values));
+      // 名前を書き換えたら、前の名前の確認結果は使わない
+      if (changed.name === 'name') {
+        latestCheckId++;
+        setEmojiNameState('initial');
+      }
+    });
     return () => subscription.unsubscribe();
-  }, [editor, watch]);
+  }, [editor, setEmojiNameState, watch]);
 
   const checkEmojiNameDuplicated = useCallback(async (name: string) => {
     const checkId = ++latestCheckId;
@@ -90,6 +97,13 @@ const BasicStep: React.FC<DraftStepProps> = ({ draft, formData, editor }) => {
   const onBlurNameInput = useCallback<React.FocusEventHandler<HTMLInputElement>>((e) => {
     checkEmojiNameDuplicated(e.target.value);
   }, [checkEmojiNameDuplicated]);
+
+  // 未確認の間は送信ボタンが無効なので、Enter でも確認を始められるようにする
+  const onKeyDownNameInput = useCallback<React.KeyboardEventHandler<HTMLInputElement>>((e) => {
+    if (e.key === 'Enter' && emojiNameState === 'initial') {
+      checkEmojiNameDuplicated(e.currentTarget.value);
+    }
+  }, [checkEmojiNameDuplicated, emojiNameState]);
 
   // 重複確認の状態は全体で 1 つなので、画面を開くたびに確認し直す
   useEffect(() => {
@@ -115,6 +129,7 @@ const BasicStep: React.FC<DraftStepProps> = ({ draft, formData, editor }) => {
           placeholder="例: lutica_dadakone"
           maxLength={32}
           {...register('name', { onBlur: onBlurNameInput })}
+          onKeyDown={onKeyDownNameInput}
           invalid={errors.name != null || emojiNameState === 'invalid'}
           caption={errors.name ? (
             <>

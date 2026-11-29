@@ -37,8 +37,13 @@ export const useEmojiRequestDraft = (draftId: string) => {
   const isNotFound = query.error instanceof ApiError && query.error.status === 404;
 
   useEffect(() => {
-    if (!query.data) return;
     const existing = findDraftEditor(token, draftId);
+    // 画面を移る時に、前の画面が競合したエディタを破棄する。描画に使ったエディタが残っていなければ描画し直す
+    if (existing !== editor) {
+      rerender();
+      return;
+    }
+    if (!query.data) return;
     if (existing) {
       existing.syncFromServer(query.data);
     } else if (query.isFetchedAfterMount && !query.error) {
@@ -46,7 +51,7 @@ export const useEmojiRequestDraft = (draftId: string) => {
       createDraftEditor(token, queryClient, query.data);
       rerender();
     }
-  }, [draftId, query.data, query.error, query.isFetchedAfterMount, queryClient, token]);
+  }, [draftId, editor, query.data, query.error, query.isFetchedAfterMount, queryClient, token]);
 
   return {
     editor,
