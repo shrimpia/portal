@@ -1,13 +1,14 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 
-import { CATEGORY_NAME_NEW } from '../const';
+import { CATEGORY_NAME_NEW, EMOJI_NAME_MAX_LENGTH, EMOJI_NAME_PATTERN } from '../const';
 import { AvatarDecorationRequests, Bucket, EmojiRequests, Hints, SurveyAnswers, Users } from '../db/repository';
 import { emperorGuard } from '../middlewares/emperor-guard';
 import { hintStaffGuard } from '../middlewares/hint-staff-guard';
 import { moeStaffGuard } from '../middlewares/moe-staff-guard';
 import { send400, send404, sendAlreadyProcessedError, sendError } from '../services/error';
 import { generateEmojiRequestLicense } from '../services/generate-emoji-request-license';
+import { isDuplicatedEmojiName } from '../services/is-duplicated-emoji-name';
 import { callMisskeyApi } from '../services/misskey-api';
 import { postDailyEmojiSummary } from '../services/post-daily-emoji-summary';
 import { sendAvatarDecorationRequestApprovedNotification } from '../services/send-avatar-decoration-request-approved-notification';
@@ -45,13 +46,18 @@ app.get('/emoji-requests/:id', moeStaffGuard, async (c) => {
 
 /**
  * 絵文字リクエストを承認する
+ * name を指定すると、申請時の名前の代わりにその名前で登録する
  */
 app.post('/emoji-requests/:id/approve', moeStaffGuard, async (c) => {
-  const { tag } = await c.req.json();
+  const { tag, name } = await c.req.json();
   if (typeof tag !== 'string') {
     return send400(c, 'invalid param: tag');
   }
-  const tags = tag.split(' ');
+  if (name !== undefined && (typeof name !== 'string' || name.length > EMOJI_NAME_MAX_LENGTH || !EMOJI_NAME_PATTERN.test(name))) {
+    return send400(c, 'invalid param: name');
+  }
+  // \s は全角スペースにも一致する
+  const tags = [...new Set(tag.split(/\s+/).filter(Boolean))];
 
   const id = c.req.param('id');
   const emojiRequest = await EmojiRequests.readById(c.env.DB, id);
@@ -60,6 +66,11 @@ app.post('/emoji-requests/:id/approve', moeStaffGuard, async (c) => {
   }
   if (emojiRequest.status !== 'pending') {
     return sendAlreadyProcessedError(c);
+  }
+
+  const registeredName = name ?? emojiRequest.name;
+  if (await isDuplicatedEmojiName(registeredName, c.env.KV, c.env.DB, id)) {
+    return send400(c, `「${registeredName}」という名前は、すでに登録あるいは申請されています。`);
   }
 
   const author = await Users.readById(c.env.DB, emojiRequest.user_id);
@@ -82,16 +93,17 @@ app.post('/emoji-requests/:id/approve', moeStaffGuard, async (c) => {
     await callMisskeyApi('admin/emoji/add', {
       i: c.env.MISSKEY_ADMIN_TOKEN,
       fileId: driveFile.id,
-      name: emojiRequest.name,
+      name: registeredName,
       category: CATEGORY_NAME_NEW,
       aliases: tags,
       license: generateEmojiRequestLicense(emojiRequest, author),
     });
 
     await EmojiRequests.updateStatus(c.env.DB, id, 'approved');
+    await EmojiRequests.updateName(c.env.DB, id, registeredName);
     await EmojiRequests.updateProcessor(c.env.DB, id, c.portalUser!.id);
     // 申請者にMisskey通知を送信
-    await sendEmojiRequestApprovedNotification(id, c.env.DB);
+    await sendEmojiRequestApprovedNotification(id, c.env.DB, emojiRequest.name);
   } catch (e) {
     return sendError(c, 500, e instanceof Error ? e.message : `${e}`);
   }

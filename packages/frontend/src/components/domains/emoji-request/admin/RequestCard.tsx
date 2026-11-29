@@ -1,5 +1,5 @@
 import { useAtom } from 'jotai';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 
 import type { EmojiRequest } from '@/types/emoji-request';
@@ -7,14 +7,14 @@ import type { EmojiRequest } from '@/types/emoji-request';
 import { AutoCollapse } from '@/components/common/AutoCollapse';
 import { MfmView } from '@/components/common/MfmView';
 import { UserLinkView } from '@/components/common/UserLinkView';
+import { ApproveDialog } from '@/components/domains/emoji-request/admin/ApproveDialog';
+import { RejectDialog } from '@/components/domains/emoji-request/admin/RejectDialog';
 import { EmojiPreview } from '@/components/domains/emoji-request/EmojiPreview';
 import { parseComment } from '@/components/domains/emoji-request/ParsedCommentView';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { Spinner } from '@/components/ui/Spinner';
 import { Stack } from '@/components/ui/Stack';
-import { useWithSpinner } from '@/hooks/useWithSpinner';
-import { useAPI } from '@/services/api';
 import { getImageSize } from '@/services/get-image-size';
 import { adminPendingEmojiRequestsAtom } from '@/states/emoji-request';
 
@@ -27,55 +27,23 @@ export const RequestCard: React.FC<RequestCardProps> = ({ request: r, details })
   const [type, setType] = useState<string | null>(null);
   const [imageSize, setImageSize] = useState<string | null>(null);
   const [fileSizeInKB, setFileSizeInKB] = useState<string | null>(null);
-  
+  const [dialog, setDialog] = useState<'approve' | 'reject' | null>(null);
+
   const [{refetch}] = useAtom(adminPendingEmojiRequestsAtom);
-  const api = useAPI();
   const navigate = useNavigate();
-  const withSpinner = useWithSpinner();
 
   const comment = useMemo(() => parseComment(r.comment), [r.comment]);
   const staffComment = useMemo(() => r.staffComment?.trim(), [r.staffComment]);
 
   const noText = useMemo(() => <span className="lu-text-dimmed">未記入</span>, []);
 
-  const approve = () => {
-    const tag = prompt(`絵文字の申請 :${r.name}: を承認し、Misskeyに追加します。本当によろしいですか？\n\n問題なければ、この絵文字用のタグを記入してください。`);
-    if (tag == null) return;
+  const closeDialog = useCallback(() => setDialog(null), []);
 
-    withSpinner(async () => {
-      try {
-        await api.admin.approveEmojiRequest(r.id, tag);
-        await refetch();
-        if (details) {
-          navigate('/admin/emoji-requests');
-        }
-      } catch (e) {
-        if (e instanceof Error) {
-          alert('失敗しました。\n\n技術情報: ' + e.message);
-        }
-        console.error(e);
-      }
-    });
-  };
-
-  const reject = () => {
-    const reason = prompt(`絵文字の申請 :${r.name}: を却下します。本当によろしいですか？\n\n問題なければ、却下の理由を記入してください。\n（一部のMFMが利用できます。）`);
-    if (reason == null) return;
-
-    withSpinner(async () => {
-      try {
-        await api.admin.rejectEmojiRequest(r.id, reason);
-        await refetch();
-        if (details) {
-          navigate('/admin/emoji-requests');
-        }
-      } catch (e) {
-        if (e instanceof Error) {
-          alert('失敗しました。\n\n技術情報: ' + e.message);
-        }
-        console.error(e);
-      }
-    });
+  const onProcessed = async () => {
+    await refetch();
+    if (details) {
+      navigate('/admin/emoji-requests');
+    }
   };
 
   useEffect(() => {
@@ -189,10 +157,15 @@ export const RequestCard: React.FC<RequestCardProps> = ({ request: r, details })
         )}
         
         {r.status === 'pending' && (
-          <Stack direction="horizontal" gap={4}>
-            <Button variant="primary" onClick={approve}><i className="bi bi-check2" /> 承認</Button>
-            <Button onClick={reject}><i className="bi bi-x-lg" /> 却下</Button>
-          </Stack>
+          <>
+            <Stack direction="horizontal" gap={4}>
+              <Button variant="primary" onClick={() => setDialog('approve')}><i className="bi bi-check2" /> 承認</Button>
+              <Button onClick={() => setDialog('reject')}><i className="bi bi-x-lg" /> 却下</Button>
+            </Stack>
+            {/* 詳細ページで別の申請に移っても、入力内容を引き継がないよう key を付ける */}
+            <ApproveDialog key={`approve-${r.id}`} request={r} open={dialog === 'approve'} onClose={closeDialog} onApproved={onProcessed} />
+            <RejectDialog key={`reject-${r.id}`} request={r} open={dialog === 'reject'} onClose={closeDialog} onRejected={onProcessed} />
+          </>
         )}
       </Stack>
     </Card>

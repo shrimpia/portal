@@ -159,6 +159,12 @@ export class EmojiRequestRepository {
       .run();
   }
 
+  async updateName(db: D1Database, id: string, name: string) {
+    return db.prepare('UPDATE emoji_request SET name = ? WHERE id = ?')
+      .bind(name, id)
+      .run();
+  }
+
   async updateStaffComment(db: D1Database, id: string, comment: string) {
     return db.prepare('UPDATE emoji_request SET staff_comment = ? WHERE id = ?')
       .bind(comment, id)
