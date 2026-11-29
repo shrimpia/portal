@@ -1,4 +1,4 @@
-import { EMOJI_REQUEST_MAX, SHRIMPIAN_ROLE_ID } from '../const';
+import { EMOJI_REQUEST_MAX, SHRIMPIAN_ROLE_ID, UNSUBMITTED_DRAFT_MAX } from '../const';
 import { EmojiRequests } from '../db/repository';
 
 import { getShrimpiaPlus } from './get-shrimpia-plus';
@@ -26,6 +26,16 @@ export const getEmojiRequestQuota = (misskeyUser: MisskeyUser): number => {
   }
 
   return quota;
+};
+
+/**
+ * 指定したユーザーが同時に持てる未申請の下書きの数を取得します。下書きを作成できない場合は 0 です。
+ */
+export const getUnsubmittedDraftLimit = (misskeyUser: MisskeyUser): number => {
+  if (getEmojiRequestQuota(misskeyUser) < 1) return 0;
+  if (misskeyUser.policies.canManageCustomEmojis) return UNSUBMITTED_DRAFT_MAX.default;
+
+  return getShrimpiaPlus(misskeyUser) === 'lite' ? UNSUBMITTED_DRAFT_MAX.lite : UNSUBMITTED_DRAFT_MAX.default;
 };
 
 export const getRemainingRequestLimit = async (db: D1Database, portalUser: User): Promise<number> => {
