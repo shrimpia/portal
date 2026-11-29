@@ -6,6 +6,7 @@ import { AutoCollapse } from '@/components/common/AutoCollapse';
 import { MfmView } from '@/components/common/MfmView';
 import { UserLinkView } from '@/components/common/UserLinkView';
 import { ParsedCommentView } from '@/components/domains/emoji-request/ParsedCommentView';
+import { ReEditButton } from '@/components/domains/emoji-request/ReEditButton';
 import { StatusBadge } from '@/components/domains/emoji-request/StatusBadge';
 import { Container } from '@/components/ui/Container';
 import { Image } from '@/components/ui/Image';
@@ -56,6 +57,7 @@ const EmojiRequestDetailPage = () => {
             </AutoCollapse>
           </div>
         )}
+        {request.status === 'rejected' && <ReEditButton requestId={request.id} />}
       </Stack>
     </Container>
   );

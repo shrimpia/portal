@@ -6,7 +6,9 @@ import type { DraftStep } from '@/services/emoji-request-draft';
 import type { DraftEditorSnapshot, EmojiRequestDraftEditor } from '@/services/emoji-request-draft-editor';
 import type { EmojiRequestDraft } from '@/types/emoji-request-draft';
 
+import { AutoCollapse } from '@/components/common/AutoCollapse';
 import { LoadingView } from '@/components/common/LoadingView';
+import { MfmView } from '@/components/common/MfmView';
 import { EmojiRequestFormContainer } from '@/components/domains/emoji-request/EmojiRequestFormContainer';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
@@ -52,6 +54,21 @@ const SaveStatus: React.FC<DraftStepProps> = ({ editor, saveStatus }) => (
       </>
     )}
   </p>
+);
+
+/** 再申請の下書きに表示する、直近の却下の理由 */
+const RejectionNotice: React.FC<{ latestRequest: NonNullable<EmojiRequestDraft['latestRequest']> }> = ({ latestRequest }) => (
+  <Alert className="lu-mb-4" variant="warning" icon="bi-arrow-counterclockwise" title="却下された申請を再編集しています">
+    {latestRequest.staffComment.trim() && (
+      <>
+        <p>スタッフからのコメント:</p>
+        <AutoCollapse>
+          <blockquote className="lu-m-0"><MfmView>{latestRequest.staffComment}</MfmView></blockquote>
+        </AutoCollapse>
+      </>
+    )}
+    <p><Link to={`/emoji-request/${latestRequest.id}`}>却下された申請の内容を見る</Link></p>
+  </Alert>
 );
 
 const DraftStepBody: React.FC<DraftStepContainerProps & { editor: EmojiRequestDraftEditor }> = ({ editor, step, component: Component }) => {
@@ -100,6 +117,7 @@ const DraftStepBody: React.FC<DraftStepContainerProps & { editor: EmojiRequestDr
 
   return canOpen ? (
     <>
+      {draft.state === 'resubmit' && draft.latestRequest && <RejectionNotice latestRequest={draft.latestRequest} />}
       <SaveStatus {...snapshot} editor={editor} />
       <Component key={`${draft.id}:${generation}`} {...snapshot} editor={editor} />
     </>

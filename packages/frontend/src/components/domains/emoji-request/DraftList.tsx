@@ -53,7 +53,7 @@ const DraftListItem: React.FC<{ draft: EmojiRequestDraft }> = ({ draft }) => {
         </Stack>
         <Stack direction="horizontal" gap={2}>
           <Button as={Link} variant="primary" size="sm" to={getDraftStepPath(draft.id, getResumeStep(draft.formData))}>
-            続きを入力
+            {draft.state === 'resubmit' ? '再編集' : '続きを入力'}
           </Button>
           <Button size="sm" onClick={deleteDraft}>
             <i className="bi bi-trash" /> 削除
