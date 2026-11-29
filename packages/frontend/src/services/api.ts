@@ -87,7 +87,7 @@ export const api = (token: string | null) => ({
   getEmojis: () => $get<Emoji[]>('emojis', {}, token),
   getSession: () => $get<Session>('session', {}, token),
   getRemainingEmojiRequestLimit: () => $get<{ limit: number }>('emoji-requests/remaining', {}, token),
-  isDuplicatedEmojiName: (name: string) => $get<boolean>(`emojis/is-duplicated/${encodeURIComponent(name)}`, {}, token),
+  isDuplicatedEmojiName: (name: string, excludeRequestId?: string) => $get<boolean>(`emojis/is-duplicated/${encodeURIComponent(name)}`, excludeRequestId ? { exclude_request_id: excludeRequestId } : {}, token),
   createEmojiRequest: (image: Blob, name: string, comment: string) => {
     const formData = new FormData();
     formData.append('image', image);
@@ -122,7 +122,7 @@ export const api = (token: string | null) => ({
   admin: {
     getAllPendingEmojiRequests: () => $get<EmojiRequest[]>('admin/emoji-requests', {}, token),
     getEmojiRequest: (id: string) => $get<EmojiRequest>(`admin/emoji-requests/${id}`, {}, token),
-    approveEmojiRequest: (id: string, tag: string) => $post<void>(`admin/emoji-requests/${id}/approve`, { tag }, token),
+    approveEmojiRequest: (id: string, tag: string, name?: string) => $post<void>(`admin/emoji-requests/${id}/approve`, { tag, name }, token),
     rejectEmojiRequest: (id: string, reason: string) => $post<void>(`admin/emoji-requests/${id}/reject`, { reason }, token),
     getAllHints: () => $get<Hint[]>('admin/hints', {}, token),
     createHint: (content: string, url: string | null) => $post<void>('admin/hints', { content, url }, token),

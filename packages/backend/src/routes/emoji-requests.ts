@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 
+import { EMOJI_NAME_PATTERN } from '../const';
 import { Bucket, EmojiRequests } from '../db/repository';
 import { sessionGuard } from '../middlewares/session-guard';
 import { detectImageType } from '../services/detect-image-type';
@@ -9,8 +10,6 @@ import { isDuplicatedEmojiName } from '../services/is-duplicated-emoji-name';
 import { getMisskeyUser } from '../services/misskey-api';
 
 import type { PortalEnv } from '../env';
-
-const emojiNamePattern = /^[a-z0-9_]+$/;
 
 const app = new Hono<PortalEnv>();
 
@@ -61,7 +60,7 @@ app.post('/', sessionGuard, async (c) => {
   if (!(image instanceof File)) {
     return sendError(c, 400, 'invalid param: image');
   }
-  if (typeof name !== 'string' || !emojiNamePattern.test(name)) {
+  if (typeof name !== 'string' || !EMOJI_NAME_PATTERN.test(name)) {
     return sendError(c, 400, 'invalid param: name');
   }
   if (typeof comment !== 'string') {

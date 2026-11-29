@@ -8,6 +8,8 @@ export const URL_BUCKET = 'https://images.portal.shrimpia.network';
 export const USER_AGENT = 'shrimpia-portal-backend/1.0 (https://portal-api.shrimpia.network)';
 export const MENTION_MINISTRY_OF_EMOJIS = '<@&1085176103150305320>';
 export const CATEGORY_NAME_NEW = '00: NEW!';
+export const EMOJI_NAME_PATTERN = /^[a-z0-9_]+$/;
+export const EMOJI_NAME_MAX_LENGTH = 32;
 export const CURRENT_MISSKEY_TOKEN_VERSION = 2;
 
 /**
