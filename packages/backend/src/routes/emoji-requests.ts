@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 
-import { EMOJI_NAME_PATTERN } from '../const';
+import { EMOJI_NAME_MAX_LENGTH, EMOJI_NAME_PATTERN } from '../const';
 import { Bucket, EmojiRequests } from '../db/repository';
 import { sessionGuard } from '../middlewares/session-guard';
 import { validateEmojiImage } from '../services/emoji-image';
@@ -57,7 +57,7 @@ app.post('/', sessionGuard, async (c) => {
 
   const { image, name, comment } = await c.req.parseBody();
 
-  if (typeof name !== 'string' || !EMOJI_NAME_PATTERN.test(name)) {
+  if (typeof name !== 'string' || name.length > EMOJI_NAME_MAX_LENGTH || !EMOJI_NAME_PATTERN.test(name)) {
     return sendError(c, 400, 'invalid param: name');
   }
   if (typeof comment !== 'string') {

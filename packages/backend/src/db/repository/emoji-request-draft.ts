@@ -32,6 +32,13 @@ export class EmojiRequestDraftRepository {
       .first<EmojiRequestDraftWithLatestRequest>();
   }
 
+  async countUnsubmittedByUserId(db: D1Database, userId: string) {
+    return db.prepare('SELECT COUNT(*) as count FROM emoji_request_draft WHERE user_id = ? AND state = \'unsubmitted\'')
+      .bind(userId)
+      .first<{count: number}>()
+      .then(it => it?.count ?? 0);
+  }
+
   /**
    * 下書きを追加します。未申請の下書きが limit 件以上ある場合は追加しません。
    * @returns 追加したレコードのID。上限に達していた場合は null

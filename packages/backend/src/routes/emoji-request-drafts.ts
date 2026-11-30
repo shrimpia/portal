@@ -87,6 +87,12 @@ app.post('/', sessionGuard, async (c) => {
     return send400(c, validatedImage.message);
   }
 
+  // 上限に達している場合は画像を保存しない。同時リクエストに対する判定は createWithinLimit で行う
+  const unsubmittedLimit = getUnsubmittedDraftLimit(user);
+  if (await EmojiRequestDrafts.countUnsubmittedByUserId(c.env.DB, c.portalUser!.id) >= unsubmittedLimit) {
+    return send400(c, DRAFT_LIMIT_MESSAGE);
+  }
+
   // 画像のない下書きが一覧に出ないように、アップロードを先に行う
   const imageKey = await Bucket.upload(c.env.BUCKET, validatedImage.data, validatedImage.type);
 
@@ -97,7 +103,7 @@ app.post('/', sessionGuard, async (c) => {
       imageKey,
       formData: createEmptyDraftFormData(parsedName.data),
       createdAt: new Date(),
-    }, getUnsubmittedDraftLimit(user));
+    }, unsubmittedLimit);
   } finally {
     if (!id) {
       await Bucket.delete(c.env.BUCKET, imageKey);
