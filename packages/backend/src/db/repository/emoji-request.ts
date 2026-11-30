@@ -69,9 +69,10 @@ export class EmojiRequestRepository {
   /**
    * 審査中の申請を承認済みにし、元の下書きを削除します。
    * 下書きの条件に「申請が審査中」を含めるため、下書きの削除を先に実行します。
+   * @param name 登録した絵文字の名前。申請時の名前から変更した場合は、申請の名前も書き換えます。
    * @returns 申請を更新できた場合は true。処理済みだった場合は false
    */
-  async approve(db: D1Database, id: string, processerId: string) {
+  async approve(db: D1Database, id: string, processerId: string, name: string) {
     const [, updated] = await db.batch([
       db.prepare(`
         DELETE FROM emoji_request_draft
@@ -79,10 +80,10 @@ export class EmojiRequestRepository {
       `)
         .bind(id),
       db.prepare(`
-        UPDATE emoji_request SET status = 'approved', processer_id = ?, processed_at = ?
+        UPDATE emoji_request SET status = 'approved', name = ?, processer_id = ?, processed_at = ?
           WHERE id = ? AND status = 'pending'
       `)
-        .bind(processerId, Date.now(), id),
+        .bind(name, processerId, Date.now(), id),
     ]);
 
     return updated.meta.changes > 0;

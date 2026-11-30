@@ -1,9 +1,9 @@
 import { Hono } from 'hono';
 
+import { EMOJI_NAME_PATTERN } from '../const';
 import { Bucket, EmojiRequests } from '../db/repository';
 import { sessionGuard } from '../middlewares/session-guard';
 import { validateEmojiImage } from '../services/emoji-image';
-import { emojiNamePattern } from '../services/emoji-request-draft-form';
 import { sendError, sendFailedToGetMisskeyUserError } from '../services/error';
 import { getEmojiRequestQuota, getRemainingRequestLimit } from '../services/get-remaining-request-limit';
 import { isDuplicatedEmojiName } from '../services/is-duplicated-emoji-name';
@@ -57,7 +57,7 @@ app.post('/', sessionGuard, async (c) => {
 
   const { image, name, comment } = await c.req.parseBody();
 
-  if (typeof name !== 'string' || !emojiNamePattern.test(name)) {
+  if (typeof name !== 'string' || !EMOJI_NAME_PATTERN.test(name)) {
     return sendError(c, 400, 'invalid param: name');
   }
   if (typeof comment !== 'string') {

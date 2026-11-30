@@ -23,7 +23,7 @@ app.get('/', async (c) => {
 app.get('/is-duplicated/:name', async (c) => {
   const { name } = c.req.param();
 
-  return c.json(await isDuplicatedEmojiName(name, c.env.KV, c.env.DB));
+  return c.json(await isDuplicatedEmojiName(name, c.env.KV, c.env.DB, c.req.query('exclude_request_id')));
 });
 
 export default app;

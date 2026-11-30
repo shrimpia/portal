@@ -1,8 +1,7 @@
 import { z } from 'zod';
 
-export const emojiNamePattern = /^[a-z0-9_]+$/;
+import { EMOJI_NAME_MAX_LENGTH, EMOJI_NAME_PATTERN } from '../const';
 
-const NAME_MAX_LENGTH = 32;
 const SHORT_TEXT_MAX_LENGTH = 64;
 const LONG_TEXT_MAX_LENGTH = 500;
 
@@ -20,7 +19,7 @@ export const DRAFT_CHECK_KEYS = [
  * 下書きの入力内容。自動保存で使うため、型と文字数の上限だけを検証し、未入力を許す。
  */
 export const draftFormDataSchema = z.object({
-  name: z.string().max(NAME_MAX_LENGTH),
+  name: z.string().max(EMOJI_NAME_MAX_LENGTH),
   hasText: z.boolean().nullable(),
   hasAnimation: z.boolean().nullable(),
   fontUsage: z.enum(['handwritten', 'font']).nullable(),
@@ -45,7 +44,7 @@ export type EmojiRequestDraftFormData = z.infer<typeof draftFormDataSchema>;
 export const submittableFormDataSchema = draftFormDataSchema.superRefine((data, ctx) => {
   const addIssue = (path: keyof EmojiRequestDraftFormData) => ctx.addIssue({ code: z.ZodIssueCode.custom, path: [path] });
 
-  if (!emojiNamePattern.test(data.name)) addIssue('name');
+  if (!EMOJI_NAME_PATTERN.test(data.name)) addIssue('name');
   if (data.hasText === null) addIssue('hasText');
   if (data.hasAnimation === null) addIssue('hasAnimation');
 
