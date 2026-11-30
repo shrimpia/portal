@@ -98,15 +98,25 @@ app.post('/emoji-requests/:id/approve', moeStaffGuard, async (c) => {
       aliases: tags,
       license: generateEmojiRequestLicense(emojiRequest, author),
     });
-
-    await EmojiRequests.updateStatus(c.env.DB, id, 'approved');
-    await EmojiRequests.updateName(c.env.DB, id, registeredName);
-    await EmojiRequests.updateProcessor(c.env.DB, id, c.portalUser!.id);
-    // 申請者にMisskey通知を送信
-    await sendEmojiRequestApprovedNotification(id, c.env.DB, emojiRequest.name);
   } catch (e) {
     return sendError(c, 500, e instanceof Error ? e.message : `${e}`);
   }
+
+  // ここから先で失敗すると、Misskey に登録済みの絵文字と申請の状態がずれる
+  const needsManualFixMessage = 'Misskey には絵文字が登録済みです。申請の状態を確認して手動で対応してください。';
+  try {
+    if (!await EmojiRequests.approve(c.env.DB, id, c.portalUser!.id, registeredName)) {
+      console.error(`Emoji was registered but the request had been already processed: ${id}`);
+      return sendError(c, 409, `${needsManualFixMessage}（この申請は処理済みです）`);
+    }
+  } catch (e) {
+    console.error(`Emoji was registered but failed to update the request: ${id}`, e);
+    return sendError(c, 500, `${needsManualFixMessage}（${e instanceof Error ? e.message : e}）`);
+  }
+
+  // 申請者にMisskey通知を送信。承認は完了しているので、失敗してもエラーにしない
+  await sendEmojiRequestApprovedNotification(id, c.env.DB, emojiRequest.name)
+    .catch(e => console.error(`Failed to send approved notification: ${id}`, e));
 
   return c.json({
     ok: true,
@@ -131,15 +141,13 @@ app.post('/emoji-requests/:id/reject', moeStaffGuard, async (c) => {
     return sendAlreadyProcessedError(c);
   }
 
-  try {
-    await EmojiRequests.updateStatus(c.env.DB, id, 'rejected');
-    await EmojiRequests.updateStaffComment(c.env.DB, id, reason);
-    await EmojiRequests.updateProcessor(c.env.DB, id, c.portalUser!.id);
-    // 申請者にMisskey通知を送信
-    await sendEmojiRequestRejectedNotification(id, c.env.DB);
-  } catch (e) {
-    return sendError(c, 500, e instanceof Error ? e.message : `${e}`);
+  if (!await EmojiRequests.reject(c.env.DB, id, c.portalUser!.id, reason)) {
+    return sendAlreadyProcessedError(c);
   }
+
+  // 申請者にMisskey通知を送信。却下は完了しているので、失敗してもエラーにしない
+  await sendEmojiRequestRejectedNotification(id, c.env.DB)
+    .catch(e => console.error(`Failed to send rejected notification: ${id}`, e));
 
   return c.json({
     ok: true,

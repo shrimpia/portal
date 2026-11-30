@@ -1,4 +1,6 @@
 
+import { DRAFT_CHECK_KEYS } from '../../services/emoji-request-draft-form';
+
 import type { EmojiRequest } from '../models/emoji-request';
 import type { User } from '../models/user';
 import type { Context } from 'hono';
@@ -28,6 +30,95 @@ export class EmojiRequestRepository {
       .bind(id, data.name, data.comment, data.imageKey, data.userId, year, month, data.createdAt.getTime(), data.userId, year, month, quota)
       .run();
     return meta.changes > 0 ? id : null;
+  }
+
+  /**
+   * 下書きから申請を作成し、下書きを申請済みにします。
+   * 下書きの所有者・revision・状態、月間の申請枠、同名の審査中の申請がないことを、すべて INSERT の条件にします。
+   * @returns 作成した申請のID。条件を満たさなかった場合は null
+   */
+  async createFromDraft(db: D1Database, data: {draftId: string, userId: string, revision: number, name: string, comment: string, createdAt: Date}, quota: number) {
+    const id = crypto.randomUUID();
+    const now = data.createdAt.getTime();
+    const year = data.createdAt.getUTCFullYear();
+    const month = data.createdAt.getUTCMonth() + 1;
+
+    const [inserted] = await db.batch([
+      db.prepare(`
+        INSERT INTO emoji_request (id, name, comment, image_key, user_id, created_year, created_month, created_at, draft_id)
+          SELECT ?, ?, ?, d.image_key, d.user_id, ?, ?, ?, d.id FROM emoji_request_draft d
+          WHERE d.id = ? AND d.user_id = ? AND d.revision = ? AND d.state IN ('unsubmitted', 'resubmit')
+            AND (
+              SELECT COUNT(*) FROM emoji_request
+                WHERE user_id = ? AND created_year = ? AND created_month = ? AND status <> 'rejected'
+            ) < ?
+            AND NOT EXISTS (SELECT 1 FROM emoji_request WHERE name = ? AND status = 'pending')
+      `)
+        .bind(id, data.name, data.comment, year, month, now, data.draftId, data.userId, data.revision, data.userId, year, month, quota, data.name),
+      // batch の中では直前の変更件数を参照できないため、申請が作られたことを条件にする
+      db.prepare(`
+        UPDATE emoji_request_draft SET state = 'submitted', revision = revision + 1, updated_at = ?
+          WHERE id = ? AND EXISTS (SELECT 1 FROM emoji_request WHERE id = ?)
+      `)
+        .bind(now, data.draftId, id),
+    ]);
+
+    return inserted.meta.changes > 0 ? id : null;
+  }
+
+  /**
+   * 審査中の申請を承認済みにし、元の下書きを削除します。
+   * 下書きの条件に「申請が審査中」を含めるため、下書きの削除を先に実行します。
+   * @param name 登録した絵文字の名前。申請時の名前から変更した場合は、申請の名前も書き換えます。
+   * @returns 申請を更新できた場合は true。処理済みだった場合は false
+   */
+  async approve(db: D1Database, id: string, processerId: string, name: string) {
+    const [, updated] = await db.batch([
+      db.prepare(`
+        DELETE FROM emoji_request_draft
+          WHERE state = 'submitted' AND id = (SELECT draft_id FROM emoji_request WHERE id = ? AND status = 'pending')
+      `)
+        .bind(id),
+      db.prepare(`
+        UPDATE emoji_request SET status = 'approved', name = ?, processer_id = ?, processed_at = ?
+          WHERE id = ? AND status = 'pending'
+      `)
+        .bind(name, processerId, Date.now(), id),
+    ]);
+
+    return updated.meta.changes > 0;
+  }
+
+  /**
+   * 審査中の申請を却下し、元の下書きを再申請の状態に戻します。確認チェックはリセットします。
+   * 下書きの条件に「申請が審査中」を含めるため、下書きの更新を先に実行します。
+   * @returns 申請を更新できた場合は true。処理済みだった場合は false
+   */
+  async reject(db: D1Database, id: string, processerId: string, staffComment: string) {
+    const now = Date.now();
+    const resetChecks = DRAFT_CHECK_KEYS.map(key => `'$.${key}', json('false')`).join(', ');
+
+    const [, updated] = await db.batch([
+      db.prepare(`
+        UPDATE emoji_request_draft SET state = 'resubmit', form_data = json_set(form_data, ${resetChecks}), revision = revision + 1, updated_at = ?
+          WHERE state = 'submitted' AND id = (SELECT draft_id FROM emoji_request WHERE id = ? AND status = 'pending')
+      `)
+        .bind(now, id),
+      db.prepare(`
+        UPDATE emoji_request SET status = 'rejected', staff_comment = ?, processer_id = ?, processed_at = ?
+          WHERE id = ? AND status = 'pending'
+      `)
+        .bind(staffComment, processerId, now, id),
+    ]);
+
+    return updated.meta.changes > 0;
+  }
+
+  async existsByImageKey(db: D1Database, imageKey: string) {
+    const row = await db.prepare('SELECT 1 FROM emoji_request WHERE image_key = ? LIMIT 1')
+      .bind(imageKey)
+      .first();
+    return row !== null;
   }
 
   async readById(db: D1Database, id: string) {
@@ -151,30 +242,6 @@ export class EmojiRequestRepository {
       .bind(userId, createdYear, createdMonth)
       .first<{count: number}>()
       .then(it => it?.count ?? null);
-  }
-
-  async updateStatus(db: D1Database, id: string, status: EmojiRequest['status']) {
-    return db.prepare('UPDATE emoji_request SET status = ? WHERE id = ?')
-      .bind(status, id)
-      .run();
-  }
-
-  async updateName(db: D1Database, id: string, name: string) {
-    return db.prepare('UPDATE emoji_request SET name = ? WHERE id = ?')
-      .bind(name, id)
-      .run();
-  }
-
-  async updateStaffComment(db: D1Database, id: string, comment: string) {
-    return db.prepare('UPDATE emoji_request SET staff_comment = ? WHERE id = ?')
-      .bind(comment, id)
-      .run();
-  }
-
-  async updateProcessor(db: D1Database, id: string, processerId: string) {
-    return db.prepare('UPDATE emoji_request SET processer_id = ?, processed_at = ? WHERE id = ?')
-      .bind(processerId, new Date().getTime(), id)
-      .run();
   }
 
   async delete(db: D1Database, id: string) {

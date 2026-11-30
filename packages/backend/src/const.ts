@@ -29,6 +29,14 @@ export const EMOJI_REQUEST_MAX = {
   pro: 10,
 } as const;
 
+/**
+ * 同時に持てる未申請の下書きの数。
+ */
+export const UNSUBMITTED_DRAFT_MAX = {
+  lite: 1,
+  default: 3,
+} as const;
+
 export const AVATAR_DECORATION_REQUEST_MAX = {
   lite: 0,
   normal: 2,

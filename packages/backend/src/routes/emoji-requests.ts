@@ -1,9 +1,9 @@
 import { Hono } from 'hono';
 
-import { EMOJI_NAME_PATTERN } from '../const';
+import { EMOJI_NAME_MAX_LENGTH, EMOJI_NAME_PATTERN } from '../const';
 import { Bucket, EmojiRequests } from '../db/repository';
 import { sessionGuard } from '../middlewares/session-guard';
-import { detectImageType } from '../services/detect-image-type';
+import { validateEmojiImage } from '../services/emoji-image';
 import { sendError, sendFailedToGetMisskeyUserError } from '../services/error';
 import { getEmojiRequestQuota, getRemainingRequestLimit } from '../services/get-remaining-request-limit';
 import { isDuplicatedEmojiName } from '../services/is-duplicated-emoji-name';
@@ -57,10 +57,7 @@ app.post('/', sessionGuard, async (c) => {
 
   const { image, name, comment } = await c.req.parseBody();
 
-  if (!(image instanceof File)) {
-    return sendError(c, 400, 'invalid param: image');
-  }
-  if (typeof name !== 'string' || !EMOJI_NAME_PATTERN.test(name)) {
+  if (typeof name !== 'string' || name.length > EMOJI_NAME_MAX_LENGTH || !EMOJI_NAME_PATTERN.test(name)) {
     return sendError(c, 400, 'invalid param: name');
   }
   if (typeof comment !== 'string') {
@@ -69,17 +66,9 @@ app.post('/', sessionGuard, async (c) => {
   if (comment.length > 500) {
     return sendError(c, 400, 'Too long comment');
   }
-  if (image.size > 200 * 1024) {
-    return sendError(c, 400, 'Too much file size');
-  }
-  if (!['image/png', 'image/apng', 'image/gif', 'image/webp'].includes(image.type)) {
-    return sendError(c, 400, 'Invalid image MIME type: ' + image.type);
-  }
-
-  const imageData = await image.arrayBuffer();
-  const imageType = detectImageType(imageData);
-  if (!imageType) {
-    return sendError(c, 400, 'Invalid image file');
+  const validatedImage = await validateEmojiImage(image);
+  if (!validatedImage.ok) {
+    return sendError(c, 400, validatedImage.message);
   }
 
   const isDuplicated = await isDuplicatedEmojiName(name, c.env.KV, c.env.DB);
@@ -97,7 +86,7 @@ app.post('/', sessionGuard, async (c) => {
   }
 
   try {
-    await Bucket.upload(c.env.BUCKET, imageData, imageType, imageKey);
+    await Bucket.upload(c.env.BUCKET, validatedImage.data, validatedImage.type, imageKey);
   } catch (e) {
     await EmojiRequests.delete(c.env.DB, id);
     throw e;

@@ -28,7 +28,11 @@ export const sendAlreadyProcessedError = (c: Context) => {
   return sendError(c, 409, 'This request has already been processed');
 };
 
-export const send404 = (c: Context) => {
+export const sendDraftConflictError = (c: Context) => {
+  return sendError(c, 409, 'The draft has been changed');
+};
+
+export const send404 =(c: Context) => {
   return sendError(c, 404, 'Not Found');
 };
 

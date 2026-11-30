@@ -14,4 +14,6 @@ export interface EmojiRequest {
 	created_at: number;
 	processed_at: number;
 	processer_id: string;
+	/** 元になった下書きのID。下書きを使わない申請では null */
+	draft_id: string | null;
 }

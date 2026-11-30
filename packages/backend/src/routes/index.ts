@@ -17,6 +17,7 @@ import { upsertUser } from '../services/upsert-user';
 
 import admin from './admin';
 import avatarDecorationRequests from './avatar-decoration-requests';
+import emojiRequestDrafts from './emoji-request-drafts';
 import emojiRequests from './emoji-requests';
 import emojis from './emojis';
 import events from './events';
@@ -36,6 +37,7 @@ app.route('/events', events);
 app.route('/survey', survey);
 app.route('/admin', admin);
 app.route('/emoji-requests', emojiRequests);
+app.route('/emoji-request-drafts', emojiRequestDrafts);
 app.route('/avatar-decoration-requests', avatarDecorationRequests);
 app.route('/hints', hints);
 app.route('/minecraft', minecraft);

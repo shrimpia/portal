@@ -1,153 +1,89 @@
-import { zodResolver } from '@hookform/resolvers/zod';
-import { css } from '@linaria/core';
-import { useAtom, useAtomValue, useSetAtom } from 'jotai';
-import { useCallback, useMemo, useState } from 'react';
-import { ErrorCode, useDropzone } from 'react-dropzone';
-import { useForm } from 'react-hook-form';
+import { useAtomValue } from 'jotai';
+import { queryClientAtom } from 'jotai-tanstack-query';
+import { useState } from 'react';
 import { useNavigate } from 'react-router';
+import { Link } from 'react-router-dom';
 
-import type { UploadFormSchema } from '@/form-schemas/emoji-request/upload';
-
-import { EmojiNoteView } from '@/components/common/EmojiNoteView';
+import { LoadingView } from '@/components/common/LoadingView';
+import { OnlyShrimpiaPlus } from '@/components/common/OnlyShrimpiaPlus';
+import { EmojiImageDropzone } from '@/components/domains/emoji-request/EmojiImageDropzone';
 import { EmojiRequestFormContainer } from '@/components/domains/emoji-request/EmojiRequestFormContainer';
-import { SubmitButton } from '@/components/domains/emoji-request/SubmitButton';
 import { Alert } from '@/components/ui/Alert';
-import { Checkbox } from '@/components/ui/Choice';
-import { Grid } from '@/components/ui/Grid';
-import { uploadFormSchema } from '@/form-schemas/emoji-request/upload';
-import { animatedInputFormAtom, basicInputFormAtom, detailInputFormAtom, fileAtom, imgDataUrlAtom, includingTextInputFormAtom, uploadFormAtom } from '@/states/emoji-request';
+import { useEmojiRequestDrafts } from '@/hooks/useEmojiRequestDrafts';
+import { useWithSpinner } from '@/hooks/useWithSpinner';
+import { useAPI } from '@/services/api';
+import { DRAFT_STEP, getCreateDraftBlockedReason, getDraftStepPath, normalizeEmojiName } from '@/services/emoji-request-draft';
+import { emojiRequestDraftsQueryKey } from '@/services/emoji-request-draft-editor';
+import { tokenAtom } from '@/states/sessions';
 
-const uploadAreaStyle = css`
-  padding: 16px;
-  border-radius: 8px;
-  border: 2px dashed var(--border);
-  cursor: pointer;
+const UploadArea: React.FC = () => {
+  const [error, setError] = useState<string | null>(null);
+  const token = useAtomValue(tokenAtom);
+  const queryClient = useAtomValue(queryClientAtom);
+  const { data, error: loadError } = useEmojiRequestDrafts();
 
-  &[data-active] {
-    border-color: var(--primary);
-  }
-`;
-
-const uploaderErrorMessageMap: Record<string, string> = {
-  [ErrorCode.FileTooLarge]: 'ファイルサイズは200KB以下である必要があります。',
-  [ErrorCode.FileInvalidType]: 'ファイル形式が正しくありません。',
-};
-
-const EmojiRequestNewPage = () => {
-  const [error, setError] = useState<string[]>([]);
-  const [file, setFile] = useAtom(fileAtom);
-  const [imgDataUrl, setImgDataUrl] = useAtom(imgDataUrlAtom);
-  const [data, setData] = useAtom(uploadFormAtom);
-
-  const setBasicInput = useSetAtom(basicInputFormAtom);
-  const setDetailInput = useSetAtom(detailInputFormAtom);
-  const setAnimatedInput = useSetAtom(animatedInputFormAtom);
-  const setIncludingTextInput = useSetAtom(includingTextInputFormAtom);
-
+  const api = useAPI();
+  const withSpinner = useWithSpinner();
   const navigate = useNavigate();
 
-  const fileSizeInKB = useMemo(() => (file ? (file.size / 1024).toPrecision(4) : 0), [file]);
-  const isFileSizeValid = useMemo(() => (file && file.size <= 200 * 1024), [file]);
-
-  const { register, handleSubmit, reset, formState: { isValid } } = useForm({
-    resolver: zodResolver(uploadFormSchema),
-    mode: 'onChange',
-    defaultValues: data,
+  const createDraft = (file: File) => withSpinner(async () => {
+    setError(null);
+    try {
+      const draft = await api.createEmojiRequestDraft(file, normalizeEmojiName(file.name));
+      queryClient.invalidateQueries({ queryKey: emojiRequestDraftsQueryKey(token) });
+      // 戻るボタンでアップロード画面に戻らないように、履歴を置き換える
+      navigate(getDraftStepPath(draft.id, DRAFT_STEP.preview), { replace: true });
+    } catch (e) {
+      console.error(e);
+      setError(e instanceof Error ? e.message : `${e}`);
+    }
   });
 
-  const { getRootProps, getInputProps, isDragActive } = useDropzone({
-    multiple: false,
-    maxSize: 200 * 1024,
-    accept: {
-      'image/png': ['.png'],
-      'image/gif': ['.gif'],
-      'image/vnd.mozilla.apng': ['.apng', '.png'],
-    },
-    onDropAccepted: (files) => {
-      if (!files || files.length === 0) return;
-      const file = files[0];
-      setFile(file);
-      setError([]);
-      const reader = new FileReader();
-      reader.onload = () => {
-        setImgDataUrl(reader.result as string);
-        setBasicInput(undefined);
-        setDetailInput(undefined);
-        setAnimatedInput(undefined);
-        setIncludingTextInput(undefined);
-        reset({
-          isReadableInDark: false as any,
-          isNotHiddenInDark: false as any,
-          isReadableInLight: false as any,
-          isNotHiddenInLight: false as any,
-        });
-      };
-      reader.readAsDataURL(file);
-    },
-    onDropRejected: (fileRejections) => {
-      setError(fileRejections[0].errors.map(e => uploaderErrorMessageMap[e.code]));
-    },
-  });
+  if (!data) {
+    return loadError ? (
+      <Alert variant="danger" icon="bi-exclamation-triangle-fill" title="読み込みに失敗しました">
+        <p>{loadError.message}</p>
+      </Alert>
+    ) : <LoadingView />;
+  }
 
-  const onSubmit = useCallback((data: UploadFormSchema) => {
-    if (!file) return;
-    setData(data);
-    navigate('/emoji-request/new/basic');
-  }, [file, navigate, setData]);
+  const blockedReason = getCreateDraftBlockedReason(data);
+  if (blockedReason) {
+    return (
+      <>
+        {!data.canCreate && <OnlyShrimpiaPlus>カスタム絵文字の追加申請</OnlyShrimpiaPlus>}
+        <Alert variant="warning" icon="bi-info-circle">
+          <p>{blockedReason}</p>
+          <p><Link to="/emoji-request">絵文字申請のトップへ</Link></p>
+        </Alert>
+      </>
+    );
+  }
+
   return (
-    <EmojiRequestFormContainer step={0}>
+    <>
       <Alert className="lu-mb-4" variant="info">
         アップロードする前に、<br/><a href="https://docs.shrimpia.network/emoji-guideline" target="_blank" rel="noopener noreferrer">絵文字申請ガイドライン</a>を必ずお読みください！
       </Alert>
-      
-      {error?.length > 0 && error.map(e => (
-        <Alert className="lu-mb-4" variant="danger" icon="bi-exclamation-triangle-fill" key={'error-' + e}>
-          {e}
+
+      {error && (
+        <Alert className="lu-mb-4" variant="danger" icon="bi-exclamation-triangle-fill" title="アップロードに失敗しました">
+          <p>{error}</p>
         </Alert>
-      ))}
-      
-      <div className={uploadAreaStyle} data-active={isDragActive ? '' : undefined} {...getRootProps()}>
-        <input {...getInputProps()} />
-        {file && (
-          <div className="lu-mb-2">
-            <span>{file.name} - </span>
-            <span className={isFileSizeValid ? 'text-success' : 'text-danger'}>
-              {fileSizeInKB} KB <i className={`bi bi-${isFileSizeValid ? 'check' : 'x'}-circle-fill`} />
-            </span>
-          </div>
-        )}
-        {
-          isDragActive ?
-            <span>そう、その調子！<br/>さあ、その画像をこちらへ…！</span> :
-            <span>このエリアに画像をドロップするか、<br/>クリック（あるいはタップ）してください</span>
-        }
-      </div>
-      
-      {imgDataUrl && file && (
-        <div className="lu-mt-6">
-          <p className="lu-text-center lu-my-12">以下のプレビューを見て、表示に問題がないことを確認してください。</p>
-                    
-          <form onSubmit={handleSubmit(onSubmit)}>
-            <Grid halves>
-              <div>
-                <h2>ダークテーマ</h2>
-                <EmojiNoteView emojiUrl={imgDataUrl} theme="dark" />
-                <Checkbox {...register('isReadableInDark', { required: true })}>文字が潰れていない</Checkbox>
-                <Checkbox {...register('isNotHiddenInDark', { required: true })}>画像の一部が隠れていない</Checkbox>
-              </div>
-              <div>
-                <h2>ライトテーマ</h2>
-                <EmojiNoteView emojiUrl={imgDataUrl} theme="light" />
-                <Checkbox {...register('isReadableInLight', { required: true })}>文字が潰れていない</Checkbox>
-                <Checkbox {...register('isNotHiddenInLight', { required: true })}>画像の一部が隠れていない</Checkbox>
-              </div>
-            </Grid>
-            <SubmitButton disabled={!isValid}>次へ進む</SubmitButton>
-          </form>
-        </div>
       )}
-    </EmojiRequestFormContainer>
+
+      <EmojiImageDropzone onSelect={createDraft}>
+        このエリアに画像をドロップするか、<br/>クリック（あるいはタップ）してください
+      </EmojiImageDropzone>
+      <p className="lu-text-center lu-text-dimmed lu-mt-4">アップロードすると下書きが作られ、入力内容は自動で保存されます。</p>
+    </>
   );
 };
+
+const EmojiRequestNewPage = () => (
+  <EmojiRequestFormContainer step={0}>
+    <UploadArea />
+  </EmojiRequestFormContainer>
+);
 
 export default EmojiRequestNewPage;
