@@ -16,4 +16,5 @@ export const discordAccountsAtom = atomWithSuspenseQuery((get) => ({
     if (!token) return null;
     return api(token).getDiscordAccounts();
   },
+  staleTime: 60 * 1000,
 }));

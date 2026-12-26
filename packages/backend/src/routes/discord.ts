@@ -10,7 +10,8 @@ import { DiscordAccounts } from '../db/repository';
 import { sessionGuard } from '../middlewares/session-guard';
 import { isDiscordLinkAvailable, linkDiscordAccount, syncLinkedRole, unlinkDiscordAccount } from '../services/discord-account';
 import { buildDiscordAuthorizeUrl, getDiscordGuildMember, getDiscordUserByCode } from '../services/discord-api';
-import { send400, send404, sendError, sendFailedToGetMisskeyUserError } from '../services/error';
+import { cacheRoleGranted, clearRoleCache, isRoleGrantedInCache } from '../services/discord-role-cache';
+import { send400,send404, sendError, sendFailedToGetMisskeyUserError } from '../services/error';
 import { getMisskeyUser } from '../services/misskey-api';
 
 import type { DiscordAccount } from '../db/models/discord-account';
@@ -33,22 +34,27 @@ const discordLinkGuard: MiddlewareHandler<PortalEnv> = async (c, next) => {
 };
 
 /**
- * ロールを連携の状態に合わせる。変更後の再確認が抜けないように、クライアントが切断しても最後まで実行する
+ * ロールを変更する処理を、クライアントが切断しても最後まで実行する。途中で止まると、変更後の再確認が抜ける
  */
-const syncRoleUntilSettled = (c: Context<PortalEnv>, discordUserId: string) => {
-  const promise = syncLinkedRole(c.env, discordUserId);
+const runUntilSettled = <T>(c: Context<PortalEnv>, promise: Promise<T>) => {
   c.executionCtx.waitUntil(promise.catch(() => {}));
   return promise;
 };
 
 /**
- * ロールの付与状況を Discord に問い合わせる
+ * ロールの付与状況を取得する。付与済みの場合は、しばらく Discord に問い合わせない
  */
-const getRoleState = async (env: PortalEnv['Bindings'], account: DiscordAccount) => {
+const getRoleState = async (c: Context<PortalEnv>, account: DiscordAccount) => {
+  // 解除処理中はロールの状態を表示しない
+  if (account.status === 'unlinking') return 'unknown';
+  if (await isRoleGrantedInCache(c, account.discord_user_id)) return 'granted';
+
   try {
-    const member = await getDiscordGuildMember(env, account.discord_user_id);
+    const member = await getDiscordGuildMember(c.env, account.discord_user_id);
     if (!member) return 'not-member';
-    return member.roles.includes(env.DISCORD_LINKED_ROLE_ID) ? 'granted' : 'missing';
+    if (!member.roles.includes(c.env.DISCORD_LINKED_ROLE_ID)) return 'missing';
+    c.executionCtx.waitUntil(cacheRoleGranted(c, account.discord_user_id));
+    return 'granted';
   } catch (e) {
     console.error(e);
     return 'unknown';
@@ -77,7 +83,7 @@ app.get('/accounts', sessionGuard, async (c) => {
       id: account.discord_user_id,
       username: account.discord_username,
       status: account.status,
-      role: await getRoleState(c.env, account),
+      role: await getRoleState(c, account),
     }))),
   });
 });
@@ -116,7 +122,7 @@ app.post('/link', sessionGuard, discordLinkGuard, async (c) => {
   }
 
   // 失敗しても連携は成立している。設定画面か日次チェックで付け直せる
-  await syncRoleUntilSettled(c, discordUser.id).catch(console.error);
+  await runUntilSettled(c, syncLinkedRole(c.env, discordUser.id)).catch(console.error);
 
   return c.json({ ok: true });
 });
@@ -136,7 +142,7 @@ app.post('/accounts/:id/sync', sessionGuard, discordLinkGuard, async (c) => {
 
   let isGranted: boolean;
   try {
-    isGranted = await syncRoleUntilSettled(c, account.discord_user_id);
+    isGranted = await runUntilSettled(c, syncLinkedRole(c.env, account.discord_user_id));
   } catch (e) {
     console.error(e);
     return sendError(c, 502, 'ロールを付与できませんでした。時間をおいてもう一度お試しください');
@@ -157,7 +163,8 @@ app.delete('/accounts/:id', sessionGuard, discordLinkGuard, async (c) => {
     return send404(c);
   }
 
-  await unlinkDiscordAccount(c.env, account);
+  await runUntilSettled(c, unlinkDiscordAccount(c.env, account));
+  await clearRoleCache(c, account.discord_user_id);
 
   return c.json({ ok: true });
 });
