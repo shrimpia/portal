@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 
 import index from './routes';
+import { checkDiscordAccounts } from './services/check-discord-accounts';
 import { postDailyEmojiSummary } from './services/post-daily-emoji-summary';
 import { postPendingRequestsSummary } from './services/post-pending-requests-summary';
 
@@ -11,6 +12,8 @@ import type { PortalEnv } from './env';
 const CRON_PENDING_REQUESTS_SUMMARY = '0 9 * * *';
 /** 毎日 19:00 JST。その日登録された絵文字を公式アカウントで投稿する */
 const CRON_DAILY_EMOJI_SUMMARY = '0 10 * * *';
+/** 毎日 04:00 JST。Discord と連携しているアカウントを確認する */
+const CRON_CHECK_DISCORD_ACCOUNTS = '0 19 * * *';
 
 const app = new Hono<PortalEnv>();
 
@@ -37,6 +40,9 @@ export default {
         break;
       case CRON_DAILY_EMOJI_SUMMARY:
         ctx.waitUntil(postDailyEmojiSummary(env, event.scheduledTime));
+        break;
+      case CRON_CHECK_DISCORD_ACCOUNTS:
+        ctx.waitUntil(checkDiscordAccounts(env));
         break;
       default:
         console.error(`未知の cron です: ${event.cron}`);
