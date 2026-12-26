@@ -5,11 +5,13 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 
+import { DISCORD_ACCOUNT_MAX } from '../const';
 import { DiscordAccounts } from '../db/repository';
 import { sessionGuard } from '../middlewares/session-guard';
 import { isDiscordLinkAvailable, linkDiscordAccount, syncLinkedRole, unlinkDiscordAccount } from '../services/discord-account';
 import { buildDiscordAuthorizeUrl, getDiscordGuildMember, getDiscordUserByCode } from '../services/discord-api';
-import { send400, send404, sendError, sendFailedToGetMisskeyUserError } from '../services/error';
+import { cacheRoleGranted, clearRoleCache, isRoleGrantedInCache } from '../services/discord-role-cache';
+import { send400,send404, sendError, sendFailedToGetMisskeyUserError } from '../services/error';
 import { getMisskeyUser } from '../services/misskey-api';
 
 import type { DiscordAccount } from '../db/models/discord-account';
@@ -17,9 +19,9 @@ import type { PortalEnv } from '../env';
 import type { Context, MiddlewareHandler } from 'hono';
 
 const LINK_ERROR_MESSAGES = {
-  'already-linked': '既にDiscordアカウントと連携しています',
-  'used': 'このDiscordアカウントは、別のアカウントと連携しています',
-  'unlinking': '以前の連携を解除しています。時間をおいてもう一度お試しください',
+  'already-linked': 'このDiscordアカウントは、既に連携しています。別のアカウントを追加する場合は、Discordの認可画面でアカウントを切り替えてください',
+  'used': 'このDiscordアカウントは、別のポータルアカウントと連携しています',
+  'limit-exceeded': `連携できるDiscordアカウントは${DISCORD_ACCOUNT_MAX}個までです`,
 } as const;
 
 const linkBodySchema = z.object({ code: z.string().min(1).max(512) }).strict();
@@ -32,22 +34,27 @@ const discordLinkGuard: MiddlewareHandler<PortalEnv> = async (c, next) => {
 };
 
 /**
- * ロールを連携の状態に合わせる。変更後の再確認が抜けないように、クライアントが切断しても最後まで実行する
+ * ロールを変更する処理を、クライアントが切断しても最後まで実行する。途中で止まると、変更後の再確認が抜ける
  */
-const syncRoleUntilSettled = (c: Context<PortalEnv>, discordUserId: string) => {
-  const promise = syncLinkedRole(c.env, discordUserId);
+const runUntilSettled = <T>(c: Context<PortalEnv>, promise: Promise<T>) => {
   c.executionCtx.waitUntil(promise.catch(() => {}));
   return promise;
 };
 
 /**
- * ロールの付与状況を Discord に問い合わせる
+ * ロールの付与状況を取得する。付与済みの場合は、しばらく Discord に問い合わせない
  */
-const getRoleState = async (env: PortalEnv['Bindings'], account: DiscordAccount) => {
+const getRoleState = async (c: Context<PortalEnv>, account: DiscordAccount) => {
+  // 解除処理中はロールの状態を表示しない
+  if (account.status === 'unlinking') return 'unknown';
+  if (await isRoleGrantedInCache(c, account.discord_user_id)) return 'granted';
+
   try {
-    const member = await getDiscordGuildMember(env, account.discord_user_id);
+    const member = await getDiscordGuildMember(c.env, account.discord_user_id);
     if (!member) return 'not-member';
-    return member.roles.includes(env.DISCORD_LINKED_ROLE_ID) ? 'granted' : 'missing';
+    if (!member.roles.includes(c.env.DISCORD_LINKED_ROLE_ID)) return 'missing';
+    c.executionCtx.waitUntil(cacheRoleGranted(c, account.discord_user_id));
+    return 'granted';
   } catch (e) {
     console.error(e);
     return 'unknown';
@@ -55,19 +62,29 @@ const getRoleState = async (env: PortalEnv['Bindings'], account: DiscordAccount)
 };
 
 /**
- * 連携の状態を取得する
+ * 自分の連携を取得する。他人の連携は、存在しないものとして扱う
  */
-app.get('/account', sessionGuard, async (c) => {
-  if (!isDiscordLinkAvailable(c.env)) return c.json({ available: false, account: null });
+const readOwnAccount = async (c: Context<PortalEnv>, discordUserId: string) => {
+  const account = await DiscordAccounts.readByDiscordUserId(c.env.DB, discordUserId);
+  return account?.user_id === c.portalUser!.id ? account : null;
+};
 
-  const account = await DiscordAccounts.readByUserId(c.env.DB, c.portalUser!.id);
+/**
+ * 連携の一覧を取得する
+ */
+app.get('/accounts', sessionGuard, async (c) => {
+  if (!isDiscordLinkAvailable(c.env)) return c.json({ available: false, limit: 0, accounts: [] });
+
+  const accounts = await DiscordAccounts.readAllByUserId(c.env.DB, c.portalUser!.id);
   return c.json({
     available: true,
-    account: account && {
+    limit: DISCORD_ACCOUNT_MAX,
+    accounts: await Promise.all(accounts.map(async (account) => ({
+      id: account.discord_user_id,
       username: account.discord_username,
       status: account.status,
-      role: await getRoleState(c.env, account),
-    },
+      role: await getRoleState(c, account),
+    }))),
   });
 });
 
@@ -105,7 +122,7 @@ app.post('/link', sessionGuard, discordLinkGuard, async (c) => {
   }
 
   // 失敗しても連携は成立している。設定画面か日次チェックで付け直せる
-  await syncRoleUntilSettled(c, discordUser.id).catch(console.error);
+  await runUntilSettled(c, syncLinkedRole(c.env, discordUser.id)).catch(console.error);
 
   return c.json({ ok: true });
 });
@@ -113,8 +130,8 @@ app.post('/link', sessionGuard, discordLinkGuard, async (c) => {
 /**
  * ロールを付け直す
  */
-app.post('/sync', sessionGuard, discordLinkGuard, async (c) => {
-  const account = await DiscordAccounts.readByUserId(c.env.DB, c.portalUser!.id);
+app.post('/accounts/:id/sync', sessionGuard, discordLinkGuard, async (c) => {
+  const account = await readOwnAccount(c, c.req.param('id'));
   if (account?.status !== 'linked') {
     return send404(c);
   }
@@ -125,7 +142,7 @@ app.post('/sync', sessionGuard, discordLinkGuard, async (c) => {
 
   let isGranted: boolean;
   try {
-    isGranted = await syncRoleUntilSettled(c, account.discord_user_id);
+    isGranted = await runUntilSettled(c, syncLinkedRole(c.env, account.discord_user_id));
   } catch (e) {
     console.error(e);
     return sendError(c, 502, 'ロールを付与できませんでした。時間をおいてもう一度お試しください');
@@ -140,13 +157,14 @@ app.post('/sync', sessionGuard, discordLinkGuard, async (c) => {
 /**
  * 連携を解除する。ロールを外せなかった場合は解除処理中のまま残り、日次チェックで再試行する
  */
-app.delete('/account', sessionGuard, discordLinkGuard, async (c) => {
-  const account = await DiscordAccounts.readByUserId(c.env.DB, c.portalUser!.id);
+app.delete('/accounts/:id', sessionGuard, discordLinkGuard, async (c) => {
+  const account = await readOwnAccount(c, c.req.param('id'));
   if (!account) {
     return send404(c);
   }
 
-  await unlinkDiscordAccount(c.env, account);
+  await runUntilSettled(c, unlinkDiscordAccount(c.env, account));
+  await clearRoleCache(c, account.discord_user_id);
 
   return c.json({ ok: true });
 });

@@ -14,35 +14,41 @@ type Env = PortalEnv['Bindings'];
 const USERS_SHOW_LIMIT = 100;
 
 /**
- * 一度に自動解除できる、消失したアカウントの数の上限。これを超えたら異常とみなす。
+ * 一度に自動解除できる、消失した Misskey アカウントの数の上限。これを超えたら異常とみなす。
  */
-const getMissingLimit = (linkedCount: number) => Math.max(5, linkedCount * 0.1);
+const getMissingLimit = (misskeyUserCount: number) => Math.max(5, misskeyUserCount * 0.1);
+
+/**
+ * 連携している Misskey アカウントの数を数えます。1人が複数の Discord アカウントを連携していても1と数えます。
+ */
+const countMisskeyUsers = (accounts: DiscordAccount[]) => new Set(accounts.map(a => a.misskey_user_id)).size;
 
 /**
  * 連携を、Misskey アカウントの状態で分類します。
  * 問い合わせに1回でも失敗した場合は例外を投げます。
  */
 const classifyAccounts = async (env: Env, accounts: DiscordAccount[]) => {
-  const valid: DiscordAccount[] = [];
-  const suspended: DiscordAccount[] = [];
-  const missing: DiscordAccount[] = [];
-
-  for (let i = 0; i < accounts.length; i += USERS_SHOW_LIMIT) {
-    const chunk = accounts.slice(i, i + USERS_SHOW_LIMIT);
+  // users/show は重複した ID を受け付けない
+  const misskeyUserIds = [...new Set(accounts.map(a => a.misskey_user_id))];
+  const usersById = new Map<string, { isSuspended: boolean }>();
+  for (let i = 0; i < misskeyUserIds.length; i += USERS_SHOW_LIMIT) {
     // 凍結されたユーザーは、モデレーターのトークンで問い合わせたときだけ結果に含まれる
     const users = await callMisskeyApi<{ id: string, isSuspended: boolean }[]>('users/show', {
       i: env.MISSKEY_ADMIN_TOKEN,
-      userIds: chunk.map(a => a.misskey_user_id),
+      userIds: misskeyUserIds.slice(i, i + USERS_SHOW_LIMIT),
     });
     if (!Array.isArray(users)) throw new Error('Unexpected response from users/show');
+    for (const user of users) usersById.set(user.id, user);
+  }
 
-    const usersById = new Map(users.map(u => [u.id, u]));
-    for (const account of chunk) {
-      const user = usersById.get(account.misskey_user_id);
-      if (!user) missing.push(account);
-      else if (user.isSuspended) suspended.push(account);
-      else valid.push(account);
-    }
+  const valid: DiscordAccount[] = [];
+  const suspended: DiscordAccount[] = [];
+  const missing: DiscordAccount[] = [];
+  for (const account of accounts) {
+    const user = usersById.get(account.misskey_user_id);
+    if (!user) missing.push(account);
+    else if (user.isSuspended) suspended.push(account);
+    else valid.push(account);
   }
 
   return { valid, suspended, missing };
@@ -51,7 +57,7 @@ const classifyAccounts = async (env: Env, accounts: DiscordAccount[]) => {
 const startUnlinking = async (env: Env, accounts: DiscordAccount[], reason: string) => {
   for (const account of accounts) {
     console.info(`Discord 連携を自動解除します。理由: ${reason}, Misskey ユーザーID: ${account.misskey_user_id}`);
-    await DiscordAccounts.markAsUnlinking(env.DB, account.user_id);
+    await DiscordAccounts.markAsUnlinking(env.DB, account);
   }
 };
 
@@ -117,10 +123,10 @@ export const checkDiscordAccounts = async (env: Env, options: { ignoreMissingLim
 
   // 有効と確認できた連携だけを、ロールの付与の対象にする
   let accounts: Awaited<ReturnType<typeof classifyAccounts>> = { valid: [], suspended: [], missing: [] };
-  let linkedCount = 0;
+  let misskeyUserCount = 0;
   await runStep('Misskeyアカウントを確認できなかったため、自動解除を見送りました', async () => {
     const linked = await DiscordAccounts.readAllByStatus(env.DB, 'linked');
-    linkedCount = linked.length;
+    misskeyUserCount = countMisskeyUsers(linked);
     accounts = await classifyAccounts(env, linked);
   });
   const { valid, suspended, missing } = accounts;
@@ -128,8 +134,9 @@ export const checkDiscordAccounts = async (env: Env, options: { ignoreMissingLim
   await runStep('自動解除の途中でエラーが起きました（次回に再試行します）', async () => {
     await startUnlinking(env, suspended, '凍結');
 
-    if (missing.length > getMissingLimit(linkedCount) && !options.ignoreMissingLimit) {
-      problems.push(`Misskeyアカウントの消失が${missing.length}件（連携${linkedCount}件中）と多すぎるため、消失による自動解除を見送りました。異常でなければ、ポータルの管理画面のデバッグページから強制実行してください`);
+    const missingUserCount = countMisskeyUsers(missing);
+    if (missingUserCount > getMissingLimit(misskeyUserCount) && !options.ignoreMissingLimit) {
+      problems.push(`Misskeyアカウントの消失が${missingUserCount}人（連携中の${misskeyUserCount}人中）と多すぎるため、消失による自動解除を見送りました。異常でなければ、ポータルの管理画面のデバッグページから強制実行してください`);
     } else {
       await startUnlinking(env, missing, '消失');
     }

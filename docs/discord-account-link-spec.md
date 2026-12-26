@@ -9,7 +9,8 @@ _作成日: 2026/12/26_
 ### 1. 連携
 - ユーザーは、ポータルの設定画面から自分のDiscordアカウントを連携できる。
 - 本人確認にはDiscordのOAuth2（Authorization Code Grant）を使う。スコープは `identify` のみとし、取得したアクセストークンは保存しない。
-- MisskeyアカウントとDiscordアカウントは1対1で紐づく。既に別のポータルアカウントと連携しているDiscordアカウントは連携できない。
+- 1つのMisskeyアカウントに、Discordアカウントを5個まで連携できる（`DISCORD_ACCOUNT_MAX`）。上限は、他人のDiscordアカウントにロールを配ることを防ぐために設ける。解除処理中のアカウントも数に含む。
+- 1つのDiscordアカウントを、複数のポータルアカウントと連携することはできない。
 - 連携が完了したら、Discordサーバーのメンバーであれば、すぐにロールを付与する。
 - Discordサーバーに参加していなくても連携できる。その場合は、設定画面に招待リンクを表示する。
 - サーバーのルール同意などのオンボーディングは、この機能では扱わない。
@@ -19,11 +20,11 @@ _作成日: 2026/12/26_
 - 日次チェックでも、連携済みでロールが付いていないメンバーにロールを付与する。
 
 ### 3. 手動での連携解除
-- ユーザーは、設定画面から連携を解除できる。解除するとロールも外れる。
+- ユーザーは、設定画面からDiscordアカウントごとに連携を解除できる。解除するとロールも外れる。
 
 ### 4. 自動での連携解除
 - 毎日 04:00 (JST) に、連携済みユーザーのMisskeyアカウントを確認する。
-- 次のいずれかに当てはまる場合は連携を解除し、ロールを外す。
+- 次のいずれかに当てはまる場合は、そのMisskeyアカウントのすべての連携を解除し、ロールを外す。
   - Misskeyアカウントが見つからない（消失）
   - Misskeyアカウントが凍結されている
 - Discordサーバーからの脱退やBANでは、連携を解除しない。
@@ -38,7 +39,7 @@ _作成日: 2026/12/26_
 2. Discordのロールを外す（サーバーのメンバーでなければ、外れているものとして扱う）
 3. レコードを削除する
 
-2で失敗した場合はレコードが `unlinking` のまま残り、次の日次チェックで再試行します。
+2で失敗した場合はレコードが `unlinking` のまま残り、次の日次チェックで再試行します。ユーザーが設定画面から再試行することもできます。
 
 解除処理中のDiscordアカウントは、改めて連携できます。このとき、古いレコードは新しい連携で置き換えます。
 
@@ -56,7 +57,7 @@ _作成日: 2026/12/26_
 ### 誤って解除しないための仕組み
 - 判定には、ポータルアカウントのトークン（`MISSKEY_ADMIN_TOKEN`）を使う。ユーザー本人のトークンでは、トークンの失効や一時的な障害と、消失や凍結を区別できない。
 - 問い合わせに1回でも失敗したら、その日は自動解除をしない。
-- 消失と判定したユーザーが「5人」と「連携済みユーザーの10%」の大きい方を超えたら、異常とみなして、消失による自動解除をしない。
+- 消失と判定したユーザーが「5人」と「連携済みユーザーの10%」の大きい方を超えたら、異常とみなして、消失による自動解除をしない。人数はMisskeyアカウントの数で数える。
   - 凍結はMisskeyが明示的に返した状態なので、人数にかかわらず解除する。
   - 実際に多くのアカウントが消失した場合は、翌日以降も見送りが続く。異常でないことを確認したうえで、管理者がポータルのデバッグページ（`/admin/debug`）から上限なしで強制実行する。
 - 自動解除を見送ったときや、ロールの操作に失敗したときは、`DISCORD_WEBHOOK_URL` のチャンネルに件数を通知する。ユーザー名などは含めない。
@@ -68,9 +69,9 @@ _作成日: 2026/12/26_
 ### discord_accounts
 | カラム名 | データ型 | 制約 | 説明 |
 |---|---|---|---|
-| user_id | TEXT | PRIMARY KEY, REFERENCES user(id) ON DELETE RESTRICT | ポータルのユーザーID |
-| misskey_user_id | TEXT | NOT NULL, UNIQUE | MisskeyのユーザーID。日次チェックに使う |
-| discord_user_id | TEXT | NOT NULL, UNIQUE | DiscordのユーザーID |
+| discord_user_id | TEXT | PRIMARY KEY | DiscordのユーザーID |
+| user_id | TEXT | NOT NULL, REFERENCES user(id) ON DELETE RESTRICT | ポータルのユーザーID |
+| misskey_user_id | TEXT | NOT NULL | MisskeyのユーザーID。日次チェックに使う |
 | discord_username | TEXT | NOT NULL | 連携した時点のDiscordのユーザー名。表示用 |
 | status | TEXT | NOT NULL | `linked`（連携済み）、`unlinking`（解除処理中） |
 | created_at | INT | NOT NULL | 作成日時（UNIX timestamp） |
@@ -78,19 +79,24 @@ _作成日: 2026/12/26_
 
 ロールが付いているかどうかは保存しません。サーバーからの脱退や手動での剥奪で実態とずれるため、必要になるたびにDiscordへ問い合わせます。
 
+設定画面の表示では、問い合わせを減らすために、結果が「付与済み」だった場合だけCloudflareのCache APIに60秒間保存します。未付与やサーバー未参加は、ユーザーの操作ですぐに変わるため保存しません。ロールの操作と日次チェックでは、このキャッシュを使いません。
+そのため、運営が手動でロールを外した直後は、最大で60秒ほど「付与済み」と表示されることがあります。
+
 ## APIエンドポイント
 すべてアカウント認証が必要です。
 
-- `GET /discord/account`: 連携の状態を取得する
+- `GET /discord/accounts`: 連携の一覧を取得する
   - `available`: 機能が利用できるか。環境変数が揃っていない場合は `false`
-  - `account`: 連携していない場合は `null`
+  - `limit`: 連携できるDiscordアカウントの数
+  - `accounts`: 連携の一覧
+    - `id`: DiscordのユーザーID
     - `username`: Discordのユーザー名
     - `status`: `linked` / `unlinking`
-    - `role`: `granted`（付与済み）/ `missing`（未付与）/ `not-member`（サーバー未参加）/ `unknown`（取得失敗）
+    - `role`: `granted`（付与済み）/ `missing`（未付与）/ `not-member`（サーバー未参加）/ `unknown`（取得失敗、または解除処理中）
 - `POST /discord/authorize`: Discordの認可画面のURLと `state` を発行する
 - `POST /discord/link`: 認可コードを渡して連携する
-- `POST /discord/sync`: ロールを付け直す
-- `DELETE /discord/account`: 連携を解除する
+- `POST /discord/accounts/{id}/sync`: ロールを付け直す
+- `DELETE /discord/accounts/{id}`: 連携を解除する
 - `POST /admin/debug-trigger/discord-account-check`: 消失の人数の上限を無視して、日次チェックを実行する（管理者のみ）
 
 `state` は、フロントエンドが `sessionStorage` に保存し、Discordから戻ったときに照合します。照合しないと、第三者のDiscordアカウントを自分のアカウントに連携させられるおそれがあります。

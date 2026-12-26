@@ -1,3 +1,4 @@
+import { DISCORD_ACCOUNT_MAX } from '../const';
 import { DiscordAccounts } from '../db/repository';
 
 import { postDiscordAccountProblemsToDiscord } from './discord';
@@ -86,7 +87,7 @@ export const completeUnlinking = async (env: Env, account: DiscordAccount) => {
  * @returns 解除が完了したかどうか
  */
 export const unlinkDiscordAccount = async (env: Env, account: DiscordAccount) => {
-  await DiscordAccounts.markAsUnlinking(env.DB, account.user_id);
+  await DiscordAccounts.markAsUnlinking(env.DB, account);
   return completeUnlinking(env, account);
 };
 
@@ -95,19 +96,16 @@ export const unlinkDiscordAccount = async (env: Env, account: DiscordAccount) =>
  * @returns 成功した場合は linked。それ以外の場合は、連携できなかった理由
  */
 export const linkDiscordAccount = async (env: Env, userId: string, misskeyUserId: string, discordUser: DiscordUser) => {
-  const own = await DiscordAccounts.readByUserId(env.DB, userId);
-  if (own?.status === 'linked') return 'already-linked';
-
-  // 以前の Discord アカウントのロールが残っている場合は、先に外す
-  if (own && own.discord_user_id !== discordUser.id && !await completeUnlinking(env, own)) {
-    return 'unlinking';
-  }
-
-  const created = await DiscordAccounts.create(env.DB, {
+  const created = await DiscordAccounts.createWithinLimit(env.DB, {
     userId,
     misskeyUserId,
     discordUserId: discordUser.id,
     discordUsername: discordUser.username,
-  });
-  return created ? 'linked' : 'used';
+  }, DISCORD_ACCOUNT_MAX);
+  if (created) return 'linked';
+
+  // 読み直して、追加できなかった理由を判別する
+  const existing = await DiscordAccounts.readByDiscordUserId(env.DB, discordUser.id);
+  if (existing?.status !== 'linked') return 'limit-exceeded';
+  return existing.user_id === userId ? 'already-linked' : 'used';
 };

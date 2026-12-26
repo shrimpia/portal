@@ -10,8 +10,8 @@ import { Card } from '@/components/ui/Card';
 import { Radio } from '@/components/ui/Choice';
 import { Container } from '@/components/ui/Container';
 import { Stack } from '@/components/ui/Stack';
-import { currentThemeAtom, themeAtom } from '@/states/screen';
 import { useLoginGuard } from '@/hooks/useLoginGuard';
+import { currentThemeAtom, themeAtom } from '@/states/screen';
 
 const SettingsPage = () => {
   useLoginGuard();

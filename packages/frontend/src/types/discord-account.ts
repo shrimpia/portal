@@ -1,4 +1,6 @@
 export interface DiscordAccount {
+  /** Discord のユーザーID */
+  id: string;
   username: string;
   /** 連携済みか、解除処理中か */
   status: 'linked' | 'unlinking';
@@ -6,8 +8,10 @@ export interface DiscordAccount {
   role: 'granted' | 'missing' | 'not-member' | 'unknown';
 }
 
-export interface DiscordAccountState {
+export interface DiscordAccountList {
   /** 連携機能が利用できるか */
   available: boolean;
-  account: DiscordAccount | null;
+  /** 連携できる Discord アカウントの数 */
+  limit: number;
+  accounts: DiscordAccount[];
 }
