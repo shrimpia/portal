@@ -5,6 +5,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 
+import { DISCORD_ACCOUNT_MAX } from '../const';
 import { DiscordAccounts } from '../db/repository';
 import { sessionGuard } from '../middlewares/session-guard';
 import { isDiscordLinkAvailable, linkDiscordAccount, syncLinkedRole, unlinkDiscordAccount } from '../services/discord-account';
@@ -17,9 +18,9 @@ import type { PortalEnv } from '../env';
 import type { Context, MiddlewareHandler } from 'hono';
 
 const LINK_ERROR_MESSAGES = {
-  'already-linked': '既にDiscordアカウントと連携しています',
-  'used': 'このDiscordアカウントは、別のアカウントと連携しています',
-  'unlinking': '以前の連携を解除しています。時間をおいてもう一度お試しください',
+  'already-linked': 'このDiscordアカウントは、既に連携しています。別のアカウントを追加する場合は、Discordの認可画面でアカウントを切り替えてください',
+  'used': 'このDiscordアカウントは、別のポータルアカウントと連携しています',
+  'limit-exceeded': `連携できるDiscordアカウントは${DISCORD_ACCOUNT_MAX}個までです`,
 } as const;
 
 const linkBodySchema = z.object({ code: z.string().min(1).max(512) }).strict();
@@ -55,19 +56,29 @@ const getRoleState = async (env: PortalEnv['Bindings'], account: DiscordAccount)
 };
 
 /**
- * 連携の状態を取得する
+ * 自分の連携を取得する。他人の連携は、存在しないものとして扱う
  */
-app.get('/account', sessionGuard, async (c) => {
-  if (!isDiscordLinkAvailable(c.env)) return c.json({ available: false, account: null });
+const readOwnAccount = async (c: Context<PortalEnv>, discordUserId: string) => {
+  const account = await DiscordAccounts.readByDiscordUserId(c.env.DB, discordUserId);
+  return account?.user_id === c.portalUser!.id ? account : null;
+};
 
-  const account = await DiscordAccounts.readByUserId(c.env.DB, c.portalUser!.id);
+/**
+ * 連携の一覧を取得する
+ */
+app.get('/accounts', sessionGuard, async (c) => {
+  if (!isDiscordLinkAvailable(c.env)) return c.json({ available: false, limit: 0, accounts: [] });
+
+  const accounts = await DiscordAccounts.readAllByUserId(c.env.DB, c.portalUser!.id);
   return c.json({
     available: true,
-    account: account && {
+    limit: DISCORD_ACCOUNT_MAX,
+    accounts: await Promise.all(accounts.map(async (account) => ({
+      id: account.discord_user_id,
       username: account.discord_username,
       status: account.status,
       role: await getRoleState(c.env, account),
-    },
+    }))),
   });
 });
 
@@ -113,8 +124,8 @@ app.post('/link', sessionGuard, discordLinkGuard, async (c) => {
 /**
  * ロールを付け直す
  */
-app.post('/sync', sessionGuard, discordLinkGuard, async (c) => {
-  const account = await DiscordAccounts.readByUserId(c.env.DB, c.portalUser!.id);
+app.post('/accounts/:id/sync', sessionGuard, discordLinkGuard, async (c) => {
+  const account = await readOwnAccount(c, c.req.param('id'));
   if (account?.status !== 'linked') {
     return send404(c);
   }
@@ -140,8 +151,8 @@ app.post('/sync', sessionGuard, discordLinkGuard, async (c) => {
 /**
  * 連携を解除する。ロールを外せなかった場合は解除処理中のまま残り、日次チェックで再試行する
  */
-app.delete('/account', sessionGuard, discordLinkGuard, async (c) => {
-  const account = await DiscordAccounts.readByUserId(c.env.DB, c.portalUser!.id);
+app.delete('/accounts/:id', sessionGuard, discordLinkGuard, async (c) => {
+  const account = await readOwnAccount(c, c.req.param('id'));
   if (!account) {
     return send404(c);
   }
