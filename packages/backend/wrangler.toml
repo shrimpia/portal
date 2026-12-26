@@ -10,11 +10,11 @@ compatibility_date = "2023-08-14"
 # DISCORD_CLIENT_SECRET と DISCORD_BOT_TOKEN は secret に設定する。1つでも空の場合、連携機能は無効になる
 [vars]
 # Discord アプリケーションの ID
-DISCORD_CLIENT_ID = ""
+DISCORD_CLIENT_ID = "1586301657669697624"
 # 対象の Discord サーバーの ID
-DISCORD_GUILD_ID = ""
+DISCORD_GUILD_ID = "1070772216641372240"
 # 連携したユーザーに付与するロールの ID
-DISCORD_LINKED_ROLE_ID = ""
+DISCORD_LINKED_ROLE_ID = "1586305363018522654"
 # 認可後に戻る URL
 DISCORD_REDIRECT_URI = "https://portal.shrimpia.network/discord-auth"
 
