@@ -10,5 +10,15 @@ export interface PortalEnv extends Env {
 		MISSKEY_ADMIN_TOKEN: string;
 		DEV: boolean;
 		MINECRAFT_SERVER_ACCEPTING_KEY: string;
+		/** Discord アカウント連携に使うアプリケーションの ID */
+		DISCORD_CLIENT_ID: string;
+		DISCORD_CLIENT_SECRET: string;
+		DISCORD_BOT_TOKEN: string;
+		/** 連携したユーザーにロールを付与する Discord サーバーの ID */
+		DISCORD_GUILD_ID: string;
+		/** 連携したユーザーに付与するロールの ID */
+		DISCORD_LINKED_ROLE_ID: string;
+		/** Discord の認可画面から戻る、ポータルの URL */
+		DISCORD_REDIRECT_URI: string;
 	};
 }

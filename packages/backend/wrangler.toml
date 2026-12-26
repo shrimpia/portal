@@ -5,8 +5,18 @@ compatibility_date = "2023-08-14"
 # Variable bindings. These are arbitrary, plaintext strings (similar to environment variables)
 # Note: Use secrets to store sensitive data.
 # Docs: https://developers.cloudflare.com/workers/platform/environment-variables
-# [vars]
-# MY_VARIABLE = "production_value"
+
+# Discord アカウント連携（docs/discord-account-link-spec.md を参照）
+# DISCORD_CLIENT_SECRET と DISCORD_BOT_TOKEN は secret に設定する。1つでも空の場合、連携機能は無効になる
+[vars]
+# Discord アプリケーションの ID
+DISCORD_CLIENT_ID = ""
+# 対象の Discord サーバーの ID
+DISCORD_GUILD_ID = ""
+# 連携したユーザーに付与するロールの ID
+DISCORD_LINKED_ROLE_ID = ""
+# 認可後に戻る URL
+DISCORD_REDIRECT_URI = "https://portal.shrimpia.network/discord-auth"
 
 # Bind a KV Namespace. Use KV as persistent storage for small key-value pairs.
 # Docs: https://developers.cloudflare.com/workers/runtime-apis/kv
@@ -68,8 +78,9 @@ preview_id = "b4dde27e66c449018a18e51b00e4e6a2"
 # Cron Triggers（処理の振り分けは src/worker.ts の scheduled で event.cron を見て行う）
 #   0 9  * * * : 毎日 18:00 (JST) に未処理の申請件数を Discord に通知する
 #   0 10 * * * : 毎日 19:00 (JST) に、その日登録された絵文字をポータル公式アカウントで投稿する
+#   0 19 * * * : 毎日 04:00 (JST) に、Discord と連携しているアカウントを確認する
 [triggers]
-crons = ["0 9 * * *", "0 10 * * *"]
+crons = ["0 9 * * *", "0 10 * * *", "0 19 * * *"]
 
 [observability]
 enabled = true

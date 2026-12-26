@@ -21,6 +21,14 @@ const postToDiscord = async (webhook: string, body: Record<string, unknown>) => 
 };
 
 /**
+ * アカウント連携で起きた、運営の対応や確認が必要な問題を Discord に通知します。
+ */
+export const postDiscordAccountProblemsToDiscord = async (webhook: string, problems: string[]) => {
+  const lines = ['⚠️ Discord連携で問題が起きました',...problems.map(p => `- ${p}`)];
+  await postToDiscord(webhook, { content: lines.join('\n') });
+};
+
+/**
  * 未処理の申請件数と管理画面へのリンクを Discord に通知します。
  * 件数が 0 の種別は表示しません。
  */
