@@ -165,5 +165,6 @@ export const api = (token: string | null) => ({
     approveAvatarDecorationRequest: (id: string) => $post<void>(`admin/avatar-decoration-requests/${id}/approve`, {}, token),
     rejectAvatarDecorationRequest: (id: string, reason: string) => $post<void>(`admin/avatar-decoration-requests/${id}/reject`, { reason }, token),
     debugTriggerDailyEmojiSummary: () => $post<void>('admin/debug-trigger/daily-emoji-summary', {}, token),
+    debugTriggerDiscordAccountCheck: () => $post<{ problems: string[] }>('admin/debug-trigger/discord-account-check', {}, token),
   },
 });

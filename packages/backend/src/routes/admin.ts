@@ -6,6 +6,7 @@ import { AvatarDecorationRequests, Bucket, EmojiRequests, Hints, SurveyAnswers, 
 import { emperorGuard } from '../middlewares/emperor-guard';
 import { hintStaffGuard } from '../middlewares/hint-staff-guard';
 import { moeStaffGuard } from '../middlewares/moe-staff-guard';
+import { checkDiscordAccounts } from '../services/check-discord-accounts';
 import { send400, send404, sendAlreadyProcessedError, sendError } from '../services/error';
 import { generateEmojiRequestLicense } from '../services/generate-emoji-request-license';
 import { isDuplicatedEmojiName } from '../services/is-duplicated-emoji-name';
@@ -377,5 +378,12 @@ app.post('/debug-trigger/daily-emoji-summary', emperorGuard, async (c) => {
   }
 });
 
+/**
+ * Discord 連携の日次チェックを、消失したアカウントの数の上限を無視して実行する
+ */
+app.post('/debug-trigger/discord-account-check', emperorGuard, async (c) => {
+  const problems = await checkDiscordAccounts(c.env, { ignoreMissingLimit: true });
+  return c.json({ problems });
+});
 
 export default app;
