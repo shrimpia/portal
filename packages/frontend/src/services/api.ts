@@ -2,7 +2,7 @@ import { useAtomValue } from 'jotai';
 import { useMemo } from 'react';
 
 import type { AvatarDecorationRequest } from '@/types/avatar-decoration-request';
-import type { DiscordAccountState } from '@/types/discord-account';
+import type { DiscordAccountList } from '@/types/discord-account';
 import type { Emoji } from '@/types/emoji';
 import type { EmojiRequest } from '@/types/emoji-request';
 import type { EmojiRequestDraft, EmojiRequestDraftFormData, EmojiRequestDraftList } from '@/types/emoji-request-draft';
@@ -142,11 +142,11 @@ export const api = (token: string | null) => ({
   editEvent: (id: string, data: EventDraft) => $post<void>(`events/${id}`, data, token),
   authMinecraft: (authCode: string) => $post<void>('minecraft/auth', { authCode }, token),
   getMinecraftAccounts: () => $get<MinecraftAccount[]>('minecraft/accounts', {}, token),
-  getDiscordAccount: () => $get<DiscordAccountState>('discord/account', {}, token),
+  getDiscordAccounts: () => $get<DiscordAccountList>('discord/accounts', {}, token),
   authorizeDiscord: () => $post<{ url: string, state: string }>('discord/authorize', {}, token),
   linkDiscord: (code: string) => $post<void>('discord/link', { code }, token),
-  syncDiscordRole: () => $post<void>('discord/sync', {}, token),
-  unlinkDiscord: () => $delete<void>('discord/account', {}, token),
+  syncDiscordRole: (id: string) => $post<void>(`discord/accounts/${encodeURIComponent(id)}/sync`, {}, token),
+  unlinkDiscord: (id: string) => $delete<void>(`discord/accounts/${encodeURIComponent(id)}`, {}, token),
   createSurveyAnswer:(questionType: SurveyQuestionType, body: string, withUserId: boolean) => $post<void>('survey/answers', { questionType, body, withUserId }, token),
   admin: {
     getAllPendingEmojiRequests: () => $get<EmojiRequest[]>('admin/emoji-requests', {}, token),

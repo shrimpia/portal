@@ -1,3 +1,4 @@
+import { css } from '@linaria/core';
 import { useAtom } from 'jotai';
 
 import type { DiscordAccount } from '@/types/discord-account';
@@ -9,7 +10,13 @@ import { Stack } from '@/components/ui/Stack';
 import { URL_DISCORD } from '@/consts';
 import { useWithSpinner } from '@/hooks/useWithSpinner';
 import { useAPI } from '@/services/api';
-import { DISCORD_AUTH_STATE_STORAGE_KEY, discordAccountAtom } from '@/states/discord';
+import { DISCORD_AUTH_STATE_STORAGE_KEY, discordAccountsAtom } from '@/states/discord';
+
+const accountStyle = css`
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--background);
+`;
 
 const AccountStatusChip: React.FC<{ account: DiscordAccount }> = ({ account }) => {
   if (account.status === 'unlinking') return <Chip variant="dimmed">解除処理中</Chip>;
@@ -21,16 +28,57 @@ const AccountStatusChip: React.FC<{ account: DiscordAccount }> = ({ account }) =
   }
 };
 
+type AccountItemProps = {
+  account: DiscordAccount;
+  onSyncRole: () => void;
+  onUnlink: () => void;
+};
+
+const AccountItem: React.FC<AccountItemProps> = ({ account, onSyncRole, onUnlink }) => (
+  <Stack as="li" gap={2} className={accountStyle}>
+    <Stack direction="horizontal" gap={2} align="center" justify="between" wrap>
+      <Stack direction="horizontal" gap={2} align="center" wrap>
+        <b>{account.username}</b>
+        <AccountStatusChip account={account} />
+      </Stack>
+      {account.status === 'linked' && (
+        <Stack direction="horizontal" gap={2} wrap>
+          {account.role !== 'granted' && (
+            <Button size="sm" variant="primary" onClick={onSyncRole} aria-label={`${account.username} にロールを付与`}>ロールを付与</Button>
+          )}
+          <Button size="sm" onClick={onUnlink} aria-label={`${account.username} の連携を解除`}>連携を解除</Button>
+        </Stack>
+      )}
+    </Stack>
+    {account.status === 'unlinking' && (
+      <p className="lu-m-0">ロールを外せなかったため、解除が完了していません。翌日までに自動で再試行します。</p>
+    )}
+    {account.status === 'linked' && account.role === 'not-member' && (
+      <p className="lu-m-0">
+        このアカウントで
+        <a href={URL_DISCORD} target="_blank" rel="noreferrer noopener">Discordサーバーに参加</a>
+        してから、「ロールを付与」を押してください。
+      </p>
+    )}
+  </Stack>
+);
+
+const listStyle = css`
+  margin: 0;
+  padding: 0;
+  list-style: none;
+`;
+
 /**
  * Discord アカウントの連携と解除を行うカード。連携機能が利用できない場合は何も表示しません。
  */
 export const DiscordAccountCard: React.FC = () => {
-  const [{ data, refetch }] = useAtom(discordAccountAtom);
+  const [{ data, refetch }] = useAtom(discordAccountsAtom);
   const api = useAPI();
   const withSpinner = useWithSpinner();
 
   if (!data?.available) return null;
-  const { account } = data;
+  const { accounts, limit } = data;
 
   const run = (failureMessage: string, action: () => Promise<void>) => withSpinner(async () => {
     try {
@@ -48,62 +96,54 @@ export const DiscordAccountCard: React.FC = () => {
     location.href = url;
   });
 
-  const syncRole = () => run('ロールの付与に失敗しました。', async () => {
-    await api.syncDiscordRole();
+  const syncRole = (account: DiscordAccount) => run('ロールの付与に失敗しました。', async () => {
+    await api.syncDiscordRole(account.id);
     await refetch();
   });
 
-  const unlink = () => {
-    if (!confirm('Discordアカウントとの連携を解除しますか？\n\nDiscordサーバーのロールも外れます。')) return;
+  const unlink = (account: DiscordAccount) => {
+    if (!confirm(`Discordアカウント「${account.username}」との連携を解除しますか？\n\nDiscordサーバーのロールも外れます。`)) return;
     return run('連携の解除に失敗しました。', async () => {
-      await api.unlinkDiscord();
+      await api.unlinkDiscord(account.id);
       await refetch();
     });
   };
+
+  // 解除処理中のアカウントは連携し直せるので、上限に達していても連携ボタンを出す
+  const canLink = accounts.length < limit || accounts.some(a => a.status === 'unlinking');
 
   return (
     <Card>
       <Card.Title><i className="bi bi-discord" /> Discord連携</Card.Title>
       <Card.Text className="lu-text-dimmed">
-        Discordアカウントを連携すると、シュリンピアのDiscordサーバーで専用のロールが付与されます。
+        Discordアカウントを連携すると、シュリンピアのDiscordサーバーで専用のロールが付与されます。{limit}個まで連携できます。
       </Card.Text>
-      {account ? (
-        <Stack gap={4}>
-          <Stack direction="horizontal" gap={2} align="center" wrap>
-            <b>{account.username}</b>
-            <AccountStatusChip account={account} />
+      <Stack gap={4}>
+        {accounts.length > 0 && (
+          <Stack as="ul" gap={2} className={listStyle}>
+            {accounts.map(account => (
+              <AccountItem
+                key={account.id}
+                account={account}
+                onSyncRole={() => syncRole(account)}
+                onUnlink={() => unlink(account)}
+              />
+            ))}
           </Stack>
-          {account.status === 'unlinking' ? (
-            <>
-              <p className="lu-m-0">ロールを外せなかったため、解除が完了していません。翌日までに自動で再試行します。</p>
-              <div>
-                <Button onClick={link}>
-                  <i className="bi bi-discord" /> もう一度連携
-                </Button>
-              </div>
-            </>
-          ) : (
-            <>
-              {account.role === 'not-member' && (
-                <p className="lu-m-0">
-                  <a href={URL_DISCORD} target="_blank" rel="noreferrer noopener">Discordサーバーに参加</a>
-                  してから、「ロールを付与」を押してください。
-                </p>
-              )}
-              <Stack direction="horizontal" gap={2} wrap>
-                {account.role !== 'granted' && (
-                  <Button variant="primary" onClick={syncRole}>ロールを付与</Button>
-                )}
-                <Button onClick={unlink}>連携を解除</Button>
-              </Stack>
-            </>
-          )}
-        </Stack>
-      ) : (
-        <Button variant="primary" onClick={link}>
-          <i className="bi bi-discord" /> Discordと連携
-        </Button>
-      )}
+        )}
+        {canLink && (
+          <div>
+            <Button variant={accounts.length === 0 ? 'primary' : 'default'} onClick={link}>
+              <i className="bi bi-discord" /> {accounts.length === 0 ? 'Discordと連携' : '別のアカウントを連携'}
+            </Button>
+            {accounts.length > 0 && (
+              <p className="lu-text-dimmed lu-text-small lu-mt-2 lu-mb-0">
+                Discordの認可画面で、追加するアカウントに切り替えてください。
+              </p>
+            )}
+          </div>
+        )}
+      </Stack>
     </Card>
   );
 };

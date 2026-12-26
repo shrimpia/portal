@@ -7,13 +7,13 @@ import { tokenAtom } from '@/states/sessions';
 export const DISCORD_AUTH_STATE_STORAGE_KEY = 'discord_auth_state';
 
 /**
- * Discord アカウント連携の状態をクエリするAtom
+ * 連携している Discord アカウントの一覧をクエリするAtom
  */
-export const discordAccountAtom = atomWithSuspenseQuery((get) => ({
-  queryKey: ['discordAccount', get(tokenAtom)],
+export const discordAccountsAtom = atomWithSuspenseQuery((get) => ({
+  queryKey: ['discordAccounts', get(tokenAtom)],
   queryFn: async ({ queryKey }) => {
     const token = queryKey[1] as string | null;
     if (!token) return null;
-    return api(token).getDiscordAccount();
+    return api(token).getDiscordAccounts();
   },
 }));
