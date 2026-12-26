@@ -30,11 +30,13 @@ const AccountStatusChip: React.FC<{ account: DiscordAccount }> = ({ account }) =
 
 type AccountItemProps = {
   account: DiscordAccount;
+  onLink: () => void;
   onSyncRole: () => void;
   onUnlink: () => void;
+  onRetryUnlink: () => void;
 };
 
-const AccountItem: React.FC<AccountItemProps> = ({ account, onSyncRole, onUnlink }) => (
+const AccountItem: React.FC<AccountItemProps> = ({ account, onLink, onSyncRole, onUnlink, onRetryUnlink }) => (
   <Stack as="li" gap={2} className={accountStyle}>
     <Stack direction="horizontal" gap={2} align="center" justify="between" wrap>
       <Stack direction="horizontal" gap={2} align="center" wrap>
@@ -49,9 +51,17 @@ const AccountItem: React.FC<AccountItemProps> = ({ account, onSyncRole, onUnlink
           <Button size="sm" onClick={onUnlink} aria-label={`${account.username} の連携を解除`}>連携を解除</Button>
         </Stack>
       )}
+      {account.status === 'unlinking' && (
+        <Stack direction="horizontal" gap={2} wrap>
+          <Button size="sm" onClick={onRetryUnlink} aria-label={`${account.username} の解除を再試行`}>解除を再試行</Button>
+          <Button size="sm" onClick={onLink} aria-label={`${account.username} をもう一度連携`}>もう一度連携</Button>
+        </Stack>
+      )}
     </Stack>
     {account.status === 'unlinking' && (
-      <p className="lu-m-0">ロールを外せなかったため、解除が完了していません。翌日までに自動で再試行します。</p>
+      <p className="lu-m-0">
+        ロールを外せなかったため、解除が完了していません。翌日までに自動で再試行します。もう一度連携する場合は、Discordの認可画面でこのアカウントを選んでください。
+      </p>
     )}
     {account.status === 'linked' && account.role === 'not-member' && (
       <p className="lu-m-0">
@@ -109,8 +119,13 @@ export const DiscordAccountCard: React.FC = () => {
     });
   };
 
-  // 解除処理中のアカウントは連携し直せるので、上限に達していても連携ボタンを出す
-  const canLink = accounts.length < limit || accounts.some(a => a.status === 'unlinking');
+  const retryUnlink = (account: DiscordAccount) => run('連携の解除に失敗しました。', async () => {
+    await api.unlinkDiscord(account.id);
+    const { data: latest } = await refetch();
+    if (latest?.accounts.some(a => a.id === account.id)) {
+      alert('まだロールを外せませんでした。時間をおいてもう一度お試しください。');
+    }
+  });
 
   return (
     <Card>
@@ -125,13 +140,15 @@ export const DiscordAccountCard: React.FC = () => {
               <AccountItem
                 key={account.id}
                 account={account}
+                onLink={link}
                 onSyncRole={() => syncRole(account)}
                 onUnlink={() => unlink(account)}
+                onRetryUnlink={() => retryUnlink(account)}
               />
             ))}
           </Stack>
         )}
-        {canLink && (
+        {accounts.length < limit && (
           <div>
             <Button variant={accounts.length === 0 ? 'primary' : 'default'} onClick={link}>
               <i className="bi bi-discord" /> {accounts.length === 0 ? 'Discordと連携' : '別のアカウントを連携'}
