@@ -17,6 +17,7 @@ import { upsertUser } from '../services/upsert-user';
 
 import admin from './admin';
 import avatarDecorationRequests from './avatar-decoration-requests';
+import discord from './discord';
 import emojiRequestDrafts from './emoji-request-drafts';
 import emojiRequests from './emoji-requests';
 import emojis from './emojis';
@@ -41,6 +42,7 @@ app.route('/emoji-request-drafts', emojiRequestDrafts);
 app.route('/avatar-decoration-requests', avatarDecorationRequests);
 app.route('/hints', hints);
 app.route('/minecraft', minecraft);
+app.route('/discord', discord);
 
 app.get('/', c => {
   return c.text('Portal API');
