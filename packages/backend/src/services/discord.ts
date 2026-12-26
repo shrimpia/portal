@@ -21,10 +21,10 @@ const postToDiscord = async (webhook: string, body: Record<string, unknown>) => 
 };
 
 /**
- * 連携アカウントの日次チェックで起きた問題を Discord に通知します。
+ * アカウント連携で起きた、運営の対応や確認が必要な問題を Discord に通知します。
  */
-export const postDiscordAccountCheckProblemsToDiscord = async (webhook: string, problems: string[]) => {
-  const lines = ['⚠️ Discord連携の日次チェックで問題が起きました', ...problems.map(p => `- ${p}`)];
+export const postDiscordAccountProblemsToDiscord = async (webhook: string, problems: string[]) => {
+  const lines = ['⚠️ Discord連携で問題が起きました',...problems.map(p => `- ${p}`)];
   await postToDiscord(webhook, { content: lines.join('\n') });
 };
 

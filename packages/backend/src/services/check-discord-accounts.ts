@@ -1,8 +1,8 @@
 import { DiscordAccounts } from '../db/repository';
 
-import { postDiscordAccountCheckProblemsToDiscord } from './discord';
-import { completeUnlinking, isDiscordLinkAvailable } from './discord-account';
-import { addLinkedRole, getAllDiscordGuildMembers } from './discord-api';
+import { postDiscordAccountProblemsToDiscord } from './discord';
+import { completeUnlinking, isDiscordLinkAvailable, syncLinkedRole } from './discord-account';
+import { getAllDiscordGuildMembers } from './discord-api';
 import { callMisskeyApi } from './misskey-api';
 
 import type { DiscordAccount } from '../db/models/discord-account';
@@ -10,20 +10,23 @@ import type { PortalEnv } from '../env';
 
 type Env = PortalEnv['Bindings'];
 
-/** users/show に一度に渡せるユーザーの数（Misskey 側の上限） */
+/** users/show に一度に渡すユーザーの数 */
 const USERS_SHOW_LIMIT = 100;
 
 /**
- * 一度に自動解除できる数の上限。これを超えたら異常とみなす。
+ * 一度に自動解除できる、消失したアカウントの数の上限。これを超えたら異常とみなす。
  */
-const getAutoUnlinkLimit = (linkedCount: number) => Math.max(5, linkedCount * 0.1);
+const getMissingLimit = (linkedCount: number) => Math.max(5, linkedCount * 0.1);
 
 /**
- * Misskey アカウントが消失または凍結されている連携を探します。
+ * 連携を、Misskey アカウントの状態で分類します。
  * 問い合わせに1回でも失敗した場合は例外を投げます。
  */
-const findInvalidAccounts = async (env: Env, accounts: DiscordAccount[]) => {
-  const invalid: { account: DiscordAccount, reason: '消失' | '凍結' }[] = [];
+const classifyAccounts = async (env: Env, accounts: DiscordAccount[]) => {
+  const valid: DiscordAccount[] = [];
+  const suspended: DiscordAccount[] = [];
+  const missing: DiscordAccount[] = [];
+
   for (let i = 0; i < accounts.length; i += USERS_SHOW_LIMIT) {
     const chunk = accounts.slice(i, i + USERS_SHOW_LIMIT);
     // 凍結されたユーザーは、モデレーターのトークンで問い合わせたときだけ結果に含まれる
@@ -36,11 +39,32 @@ const findInvalidAccounts = async (env: Env, accounts: DiscordAccount[]) => {
     const usersById = new Map(users.map(u => [u.id, u]));
     for (const account of chunk) {
       const user = usersById.get(account.misskey_user_id);
-      if (!user) invalid.push({ account, reason: '消失' });
-      else if (user.isSuspended) invalid.push({ account, reason: '凍結' });
+      if (!user) missing.push(account);
+      else if (user.isSuspended) suspended.push(account);
+      else valid.push(account);
     }
   }
-  return invalid;
+
+  return { valid, suspended, missing };
+};
+
+const startUnlinking = async (env: Env, accounts: DiscordAccount[], reason: string) => {
+  for (const account of accounts) {
+    console.info(`Discord 連携を自動解除します。理由: ${reason}, Misskey ユーザーID: ${account.misskey_user_id}`);
+    await DiscordAccounts.markAsUnlinking(env.DB, account.user_id);
+  }
+};
+
+/**
+ * 解除処理中の連携をすべて処理します。
+ * @returns 解除を完了できなかった数
+ */
+const completeAllUnlinking = async (env: Env) => {
+  let failedCount = 0;
+  for (const account of await DiscordAccounts.readAllByStatus(env.DB, 'unlinking')) {
+    if (!await completeUnlinking(env, account)) failedCount++;
+  }
+  return failedCount;
 };
 
 /**
@@ -58,7 +82,7 @@ const grantMissingRoles = async (env: Env, accounts: DiscordAccount[]) => {
     const roles = rolesByUserId.get(discord_user_id);
     if (!roles || roles.includes(env.DISCORD_LINKED_ROLE_ID)) continue;
     try {
-      await addLinkedRole(env, discord_user_id);
+      await syncLinkedRole(env, discord_user_id);
     } catch (e) {
       console.error(e);
       failedCount++;
@@ -70,55 +94,59 @@ const grantMissingRoles = async (env: Env, accounts: DiscordAccount[]) => {
 /**
  * Discord と連携しているアカウントを確認します。
  * Misskey アカウントが消失または凍結されていれば連携を解除し、有効な連携にはロールを付け直します。
+ * @param options.ignoreMissingLimit 消失したアカウントの数が上限を超えていても解除する
+ * @returns 起きた問題の一覧
  */
-export const checkDiscordAccounts = async (env: Env) => {
+export const checkDiscordAccounts = async (env: Env, options: { ignoreMissingLimit?: boolean } = {}) => {
   if (!isDiscordLinkAvailable(env)) {
     console.info('Discord 連携が設定されていないため、確認しません。');
-    return;
+    return [];
   }
 
   const problems: string[] = [];
-  const linked = await DiscordAccounts.readAllByStatus(env.DB, 'linked');
+
+  // 途中で失敗しても残りの処理と通知を続けられるように、段階ごとに例外を捕まえる
+  const runStep = async (failureMessage: string, step: () => Promise<void>) => {
+    try {
+      await step();
+    } catch (e) {
+      console.error(e);
+      problems.push(failureMessage);
+    }
+  };
 
   // 有効と確認できた連携だけを、ロールの付与の対象にする
-  let valid: DiscordAccount[] = [];
-  try {
-    const invalid = await findInvalidAccounts(env, linked);
-    const invalidUserIds = new Set(invalid.map(({ account }) => account.user_id));
-    valid = linked.filter(a => !invalidUserIds.has(a.user_id));
+  let accounts: Awaited<ReturnType<typeof classifyAccounts>> = { valid: [], suspended: [], missing: [] };
+  let linkedCount = 0;
+  await runStep('Misskeyアカウントを確認できなかったため、自動解除を見送りました', async () => {
+    const linked = await DiscordAccounts.readAllByStatus(env.DB, 'linked');
+    linkedCount = linked.length;
+    accounts = await classifyAccounts(env, linked);
+  });
+  const { valid, suspended, missing } = accounts;
 
-    if (invalid.length > getAutoUnlinkLimit(linked.length)) {
-      problems.push(`自動解除の対象が${invalid.length}件（連携${linked.length}件中）と多すぎるため、自動解除を見送りました`);
+  await runStep('自動解除の途中でエラーが起きました（次回に再試行します）', async () => {
+    await startUnlinking(env, suspended, '凍結');
+
+    if (missing.length > getMissingLimit(linkedCount) && !options.ignoreMissingLimit) {
+      problems.push(`Misskeyアカウントの消失が${missing.length}件（連携${linkedCount}件中）と多すぎるため、消失による自動解除を見送りました。異常でなければ、ポータルの管理画面のデバッグページから強制実行してください`);
     } else {
-      for (const { account, reason } of invalid) {
-        console.info(`Discord 連携を自動解除します。理由: ${reason}, Misskey ユーザーID: ${account.misskey_user_id}`);
-        await DiscordAccounts.markAsUnlinking(env.DB, account.user_id);
-      }
+      await startUnlinking(env, missing, '消失');
     }
-  } catch (e) {
-    console.error(e);
-    problems.push('Misskeyアカウントを確認できなかったため、自動解除を見送りました');
-  }
+  });
 
-  let failedUnlinkCount = 0;
-  for (const account of await DiscordAccounts.readAllByStatus(env.DB, 'unlinking')) {
-    if (!await completeUnlinking(env, account)) failedUnlinkCount++;
-  }
-  if (failedUnlinkCount > 0) {
-    problems.push(`${failedUnlinkCount}件の連携解除で、ロールを外せませんでした（次回に再試行します）`);
-  }
+  await runStep('解除処理中の連携を取得できませんでした（次回に再試行します）', async () => {
+    const failedCount = await completeAllUnlinking(env);
+    if (failedCount > 0) problems.push(`${failedCount}件の連携解除を完了できませんでした（次回に再試行します）`);
+  });
 
-  try {
-    const failedGrantCount = await grantMissingRoles(env, valid);
-    if (failedGrantCount > 0) {
-      problems.push(`${failedGrantCount}件のロール付与に失敗しました（次回に再試行します）`);
-    }
-  } catch (e) {
-    console.error(e);
-    problems.push('Discordサーバーのメンバー一覧を取得できなかったため、ロールの付与を見送りました');
-  }
+  await runStep('Discordサーバーのメンバー一覧を取得できなかったため、ロールの付与を見送りました', async () => {
+    const failedCount = await grantMissingRoles(env, valid);
+    if (failedCount > 0) problems.push(`${failedCount}件のロール付与に失敗しました（次回に再試行します）`);
+  });
 
   if (problems.length > 0) {
-    await postDiscordAccountCheckProblemsToDiscord(env.DISCORD_WEBHOOK_URL, problems);
+    await postDiscordAccountProblemsToDiscord(env.DISCORD_WEBHOOK_URL, problems);
   }
+  return problems;
 };

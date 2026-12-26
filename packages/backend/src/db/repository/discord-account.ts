@@ -10,6 +10,12 @@ export class DiscordAccountRepository {
       .first<DiscordAccount>();
   }
 
+  async readByDiscordUserId(db: D1Database, discordUserId: string) {
+    return db.prepare('SELECT * FROM discord_accounts WHERE discord_user_id = ? LIMIT 1')
+      .bind(discordUserId)
+      .first<DiscordAccount>();
+  }
+
   async readAllByStatus(db: D1Database, status: DiscordAccount['status']) {
     return db.prepare('SELECT * FROM discord_accounts WHERE status = ?')
       .bind(status)

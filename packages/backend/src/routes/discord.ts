@@ -7,14 +7,14 @@ import { z } from 'zod';
 
 import { DiscordAccounts } from '../db/repository';
 import { sessionGuard } from '../middlewares/session-guard';
-import { isDiscordLinkAvailable, linkDiscordAccount, unlinkDiscordAccount } from '../services/discord-account';
-import { addLinkedRole, buildDiscordAuthorizeUrl, getDiscordGuildMember, getDiscordUserByCode } from '../services/discord-api';
+import { isDiscordLinkAvailable, linkDiscordAccount, syncLinkedRole, unlinkDiscordAccount } from '../services/discord-account';
+import { buildDiscordAuthorizeUrl, getDiscordGuildMember, getDiscordUserByCode } from '../services/discord-api';
 import { send400, send404, sendError, sendFailedToGetMisskeyUserError } from '../services/error';
 import { getMisskeyUser } from '../services/misskey-api';
 
 import type { DiscordAccount } from '../db/models/discord-account';
 import type { PortalEnv } from '../env';
-import type { MiddlewareHandler } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 
 const LINK_ERROR_MESSAGES = {
   'already-linked': '既にDiscordアカウントと連携しています',
@@ -29,6 +29,15 @@ const app = new Hono<PortalEnv>();
 const discordLinkGuard: MiddlewareHandler<PortalEnv> = async (c, next) => {
   if (!isDiscordLinkAvailable(c.env)) return sendError(c, 503, 'Discord連携は現在利用できません');
   await next();
+};
+
+/**
+ * ロールを連携の状態に合わせる。変更後の再確認が抜けないように、クライアントが切断しても最後まで実行する
+ */
+const syncRoleUntilSettled = (c: Context<PortalEnv>, discordUserId: string) => {
+  const promise = syncLinkedRole(c.env, discordUserId);
+  c.executionCtx.waitUntil(promise.catch(() => {}));
+  return promise;
 };
 
 /**
@@ -96,7 +105,7 @@ app.post('/link', sessionGuard, discordLinkGuard, async (c) => {
   }
 
   // 失敗しても連携は成立している。設定画面か日次チェックで付け直せる
-  await addLinkedRole(c.env, discordUser.id).catch(console.error);
+  await syncRoleUntilSettled(c, discordUser.id).catch(console.error);
 
   return c.json({ ok: true });
 });
@@ -114,12 +123,16 @@ app.post('/sync', sessionGuard, discordLinkGuard, async (c) => {
     return sendFailedToGetMisskeyUserError(c);
   }
 
+  let isGranted: boolean;
   try {
-    await addLinkedRole(c.env, account.discord_user_id);
+    isGranted = await syncRoleUntilSettled(c, account.discord_user_id);
   } catch (e) {
     console.error(e);
     return sendError(c, 502, 'ロールを付与できませんでした。時間をおいてもう一度お試しください');
   }
+
+  // 処理中に連携が解除された場合
+  if (!isGranted) return send404(c);
 
   return c.json({ ok: true });
 });
