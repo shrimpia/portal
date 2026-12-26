@@ -74,7 +74,14 @@ export const DiscordAccountCard: React.FC = () => {
             <AccountStatusChip account={account} />
           </Stack>
           {account.status === 'unlinking' ? (
-            <p className="lu-m-0">ロールを外せなかったため、解除が完了していません。翌日までに自動で再試行します。</p>
+            <>
+              <p className="lu-m-0">ロールを外せなかったため、解除が完了していません。翌日までに自動で再試行します。</p>
+              <div>
+                <Button onClick={link}>
+                  <i className="bi bi-discord" /> もう一度連携
+                </Button>
+              </div>
+            </>
           ) : (
             <>
               {account.role === 'not-member' && (
