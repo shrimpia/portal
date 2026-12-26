@@ -6,6 +6,11 @@ export const URL_BUCKET = 'https://images.portal.shrimpia.network';
  * Workers の fetch は User-Agent を自動で付けず、付けないと Cloudflare にブロックされることがある。
  */
 export const USER_AGENT = 'shrimpia-portal-backend/1.0 (https://portal-api.shrimpia.network)';
+export const URL_DISCORD_API = 'https://discord.com/api/v10';
+/**
+ * Discord API に付ける User-Agent。Discord が指定する書式に従う必要がある。
+ */
+export const DISCORD_USER_AGENT = 'DiscordBot (https://portal-api.shrimpia.network, 1.0)';
 export const MENTION_MINISTRY_OF_EMOJIS = '<@&1085176103150305320>';
 export const CATEGORY_NAME_NEW = '00: NEW!';
 export const EMOJI_NAME_PATTERN = /^[a-z0-9_]+$/;
