@@ -1,8 +1,11 @@
 import { useAtom, useAtomValue } from 'jotai';
-import { useCallback } from 'react';
+import { Suspense, useCallback } from 'react';
 
 import type { ThemeType } from '@/types/theme-type';
 
+import { ErrorBoundary } from '@/components/common/ErrorBoundary';
+import { LoadingView } from '@/components/common/LoadingView';
+import { DiscordAccountCard } from '@/components/domains/discord/DiscordAccountCard';
 import { Card } from '@/components/ui/Card';
 import { Radio } from '@/components/ui/Choice';
 import { Container } from '@/components/ui/Container';
@@ -31,6 +34,11 @@ const SettingsPage = () => {
             <Radio name="theme" value="light" checked={theme === 'light'} onChange={updateTheme}>ライトテーマ</Radio>
           </div>
         </Card>
+        <ErrorBoundary>
+          <Suspense fallback={<LoadingView />}>
+            <DiscordAccountCard />
+          </Suspense>
+        </ErrorBoundary>
       </Stack>
     </Container>
   );
