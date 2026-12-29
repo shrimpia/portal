@@ -21,6 +21,7 @@ _作成日: 2026/12/26_
 
 ### 3. 手動での連携解除
 - ユーザーは、設定画面からDiscordアカウントごとに連携を解除できる。解除するとロールも外れる。
+- 管理者は、管理画面（`/admin/discord-accounts`）で全ユーザーの連携を検索し、解除できる。解除の流れは、ユーザー自身が解除する場合と同じ。
 
 ### 4. 自動での連携解除
 - 毎日 04:00 (JST) に、連携済みユーザーのMisskeyアカウントを確認する。
@@ -97,6 +98,8 @@ _作成日: 2026/12/26_
 - `POST /discord/link`: 認可コードを渡して連携する
 - `POST /discord/accounts/{id}/sync`: ロールを付け直す
 - `DELETE /discord/accounts/{id}`: 連携を解除する
+- `GET /admin/discord-accounts`: 全ユーザーの連携の一覧を取得する（管理者のみ）
+- `DELETE /admin/discord-accounts/{id}`: 指定した連携を解除する（管理者のみ）。解除を完了できず、解除処理中のまま残った場合は `completed` が `false` になる
 - `POST /admin/debug-trigger/discord-account-check`: 消失の人数の上限を無視して、日次チェックを実行する（管理者のみ）
 
 `state` は、フロントエンドが `sessionStorage` に保存し、Discordから戻ったときに照合します。照合しないと、第三者のDiscordアカウントを自分のアカウントに連携させられるおそれがあります。

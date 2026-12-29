@@ -2,7 +2,7 @@ import { useAtomValue } from 'jotai';
 import { useMemo } from 'react';
 
 import type { AvatarDecorationRequest } from '@/types/avatar-decoration-request';
-import type { DiscordAccountList } from '@/types/discord-account';
+import type { AdminDiscordAccount, DiscordAccountList } from '@/types/discord-account';
 import type { Emoji } from '@/types/emoji';
 import type { EmojiRequest } from '@/types/emoji-request';
 import type { EmojiRequestDraft, EmojiRequestDraftFormData, EmojiRequestDraftList } from '@/types/emoji-request-draft';
@@ -164,6 +164,8 @@ export const api = (token: string | null) => ({
     getAvatarDecorationRequest: (id: string) => $get<AvatarDecorationRequest>(`admin/avatar-decoration-requests/${id}`, {}, token),
     approveAvatarDecorationRequest: (id: string) => $post<void>(`admin/avatar-decoration-requests/${id}/approve`, {}, token),
     rejectAvatarDecorationRequest: (id: string, reason: string) => $post<void>(`admin/avatar-decoration-requests/${id}/reject`, { reason }, token),
+    getAllDiscordAccounts: () => $get<AdminDiscordAccount[]>('admin/discord-accounts', {}, token),
+    unlinkDiscordAccount: (id: string) => $delete<{ completed: boolean }>(`admin/discord-accounts/${encodeURIComponent(id)}`, {}, token),
     debugTriggerDailyEmojiSummary: () => $post<void>('admin/debug-trigger/daily-emoji-summary', {}, token),
     debugTriggerDiscordAccountCheck: () => $post<{ problems: string[] }>('admin/debug-trigger/discord-account-check', {}, token),
   },

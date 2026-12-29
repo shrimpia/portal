@@ -18,3 +18,15 @@ export const discordAccountsAtom = atomWithSuspenseQuery((get) => ({
   },
   staleTime: 60 * 1000,
 }));
+
+/**
+ * 全ユーザーの Discord 連携をクエリするAtom（管理者用）
+ */
+export const allDiscordAccountsAtom = atomWithSuspenseQuery((get) => ({
+  queryKey: ['allDiscordAccounts', get(tokenAtom)],
+  queryFn: async ({ queryKey }) => {
+    const token = queryKey[1] as string | null;
+    if (!token) return [];
+    return api(token).admin.getAllDiscordAccounts();
+  },
+}));

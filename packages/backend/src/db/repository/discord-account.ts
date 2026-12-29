@@ -1,9 +1,19 @@
-import type { DiscordAccount } from '../models/discord-account';
+import type { DiscordAccount, DiscordAccountWithUser } from '../models/discord-account';
 
 /**
  * ポータルアカウントと Discord アカウントの連携を扱うリポジトリです。
  */
 export class DiscordAccountRepository {
+  async readAll(db: D1Database) {
+    return db.prepare(`
+      SELECT d.*, u.username FROM discord_accounts d
+        INNER JOIN user u ON d.user_id = u.id
+        ORDER BY d.created_at DESC, d.discord_user_id
+    `)
+      .all<DiscordAccountWithUser>()
+      .then(e => e.results);
+  }
+
   async readAllByUserId(db: D1Database, userId: string) {
     return db.prepare('SELECT * FROM discord_accounts WHERE user_id = ? ORDER BY created_at, discord_user_id')
       .bind(userId)
