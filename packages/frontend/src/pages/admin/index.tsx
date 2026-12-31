@@ -37,6 +37,14 @@ const IndexPage = () => {
         </LinkCard>
         {user.isEmperor && (
           <LinkCard
+            title="Discord連携の管理"
+            to="/admin/discord-accounts"
+            icon="bi bi-discord">
+            Discordアカウントとの連携を検索・解除します。<br/>
+          </LinkCard>
+        )}
+        {user.isEmperor && (
+          <LinkCard
             title="デバッグ"
             to="/admin/debug"
             icon="bi bi-tools">

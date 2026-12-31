@@ -2,11 +2,13 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 
 import { CATEGORY_NAME_NEW, EMOJI_NAME_MAX_LENGTH, EMOJI_NAME_PATTERN } from '../const';
-import { AvatarDecorationRequests, Bucket, EmojiRequests, Hints, SurveyAnswers, Users } from '../db/repository';
+import { AvatarDecorationRequests, Bucket, DiscordAccounts, EmojiRequests, Hints, SurveyAnswers, Users } from '../db/repository';
 import { emperorGuard } from '../middlewares/emperor-guard';
 import { hintStaffGuard } from '../middlewares/hint-staff-guard';
 import { moeStaffGuard } from '../middlewares/moe-staff-guard';
 import { checkDiscordAccounts } from '../services/check-discord-accounts';
+import { isDiscordLinkAvailable, unlinkDiscordAccount } from '../services/discord-account';
+import { clearRoleCache } from '../services/discord-role-cache';
 import { send400, send404, sendAlreadyProcessedError, sendError } from '../services/error';
 import { generateEmojiRequestLicense } from '../services/generate-emoji-request-license';
 import { isDuplicatedEmojiName } from '../services/is-duplicated-emoji-name';
@@ -16,6 +18,8 @@ import { sendAvatarDecorationRequestApprovedNotification } from '../services/sen
 import { sendAvatarDecorationRequestRejectedNotification } from '../services/send-avatar-decoration-request-rejected-notification';
 import { sendEmojiRequestApprovedNotification } from '../services/send-emoji-request-approved-notification';
 import { sendEmojiRequestRejectedNotification } from '../services/send-emoji-request-rejected-notification';
+
+import { runUntilSettled } from './helpers/run-until-settled';
 
 import type { PortalEnv } from '../env';
 
@@ -360,6 +364,38 @@ app.post('/avatar-decoration-requests/:id/reject', moeStaffGuard, async (c) => {
   return c.json({
     ok: true,
   });
+});
+
+/**
+ * 全ユーザーの Discord 連携の一覧を取得する
+ */
+app.get('/discord-accounts', emperorGuard, async (c) => {
+  const accounts = await DiscordAccounts.readAll(c.env.DB);
+  return c.json(accounts.map(a => ({
+    id: a.discord_user_id,
+    username: a.discord_username,
+    status: a.status,
+    portalUserId: a.user_id,
+    portalUsername: a.username,
+    createdAt: a.created_at,
+  })));
+});
+
+/**
+ * Discord 連携を解除する。completed が false の場合は解除処理中のまま残り、日次チェックで再試行する
+ */
+app.delete('/discord-accounts/:id', emperorGuard, async (c) => {
+  if (!isDiscordLinkAvailable(c.env)) return sendError(c, 503, 'Discord連携は現在利用できません');
+
+  const account = await DiscordAccounts.readByDiscordUserId(c.env.DB, c.req.param('id'));
+  if (!account) {
+    return send404(c);
+  }
+
+  const completed = await runUntilSettled(c, unlinkDiscordAccount(c.env, account));
+  await clearRoleCache(c, account.discord_user_id);
+
+  return c.json({ ok: true, completed });
 });
 
 app.post('/debug-trigger/daily-emoji-summary', emperorGuard, async (c) => {

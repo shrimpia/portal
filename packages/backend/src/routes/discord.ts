@@ -14,6 +14,8 @@ import { cacheRoleGranted, clearRoleCache, isRoleGrantedInCache } from '../servi
 import { send400,send404, sendError, sendFailedToGetMisskeyUserError } from '../services/error';
 import { getMisskeyUser } from '../services/misskey-api';
 
+import { runUntilSettled } from './helpers/run-until-settled';
+
 import type { DiscordAccount } from '../db/models/discord-account';
 import type { PortalEnv } from '../env';
 import type { Context, MiddlewareHandler } from 'hono';
@@ -31,14 +33,6 @@ const app = new Hono<PortalEnv>();
 const discordLinkGuard: MiddlewareHandler<PortalEnv> = async (c, next) => {
   if (!isDiscordLinkAvailable(c.env)) return sendError(c, 503, 'Discord連携は現在利用できません');
   await next();
-};
-
-/**
- * ロールを変更する処理を、クライアントが切断しても最後まで実行する。途中で止まると、変更後の再確認が抜ける
- */
-const runUntilSettled = <T>(c: Context<PortalEnv>, promise: Promise<T>) => {
-  c.executionCtx.waitUntil(promise.catch(() => {}));
-  return promise;
 };
 
 /**

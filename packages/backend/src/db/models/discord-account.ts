@@ -20,3 +20,8 @@ export interface DiscordAccount {
   created_at: number;
   updated_at: number;
 }
+
+export interface DiscordAccountWithUser extends DiscordAccount {
+  /** ポータルのユーザー名 */
+  username: string;
+}
