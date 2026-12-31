@@ -88,9 +88,10 @@ app.post('/emoji-requests/:id/approve', moeStaffGuard, async (c) => {
     return sendError(c, 500, 'no such file');
   }
 
+  // Misskey は file より後ろのフィールドを認証に使わないので、i を先に入れる
   const body = new FormData();
-  body.append('file', file);
   body.append('i', c.env.MISSKEY_ADMIN_TOKEN);
+  body.append('file', file);
 
   try {
     const driveFile = await callMisskeyApi<{id: string}>('drive/files/create', body);
@@ -303,9 +304,10 @@ app.post('/avatar-decoration-requests/:id/approve', moeStaffGuard, async (c) => 
     return sendError(c, 500, 'no such file');
   }
 
+  // Misskey は file より後ろのフィールドを認証に使わないので、i を先に入れる
   const body = new FormData();
-  body.append('file', file);
   body.append('i', c.env.MISSKEY_ADMIN_TOKEN);
+  body.append('file', file);
 
   try {
     const driveFile = await callMisskeyApi<{url: string}>('drive/files/create', body);
